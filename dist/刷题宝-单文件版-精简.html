@@ -223,86 +223,139 @@ body {
 }
 .sec-toggle:active { transform: scale(.92); }
 
-/* ---------- 首页 ---------- */
-/* 概览条：总题量 + 上次练习（合并成一行，把高度让给题库列表） */
-.ov-card {
-  display: flex; align-items: center; gap: 12px;
-  background: linear-gradient(180deg, var(--card) 0%, var(--surface-2) 100%);
-  border: 1px solid var(--glass-line);
-  border-radius: var(--radius);
-  padding: 12px 14px; margin-bottom: 12px;
-  box-shadow: var(--shadow-soft);
+/* ---------- 首页（v1.12.0 重做） ----------
+   一个视觉重点：顶部英雄卡（总题量 + 断点续做）。
+   每日一练 / 快捷入口 / 题库列表都退成轻量卡片，避免满屏蓝块和重复浮卡。 */
+.hm-hero {
+  position: relative; overflow: hidden;
+  padding: 18px 18px 16px; margin-bottom: 12px;
+  border-radius: 20px; color: #fff;
+  background: var(--hero-grad);
+  box-shadow: 0 14px 30px -14px var(--primary-glow);
 }
-.ov-main { min-width: 0; }
-.ov-num {
-  font-size: 25px; font-weight: 800; line-height: 1.15;
-  letter-spacing: .3px; color: var(--text);
+.hm-hero::after {
+  content: ''; position: absolute; top: -52px; right: -38px;
+  width: 156px; height: 156px; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle, rgba(255, 255, 255, .26) 0%, rgba(255, 255, 255, 0) 68%);
 }
-.ov-num span { font-size: 12px; font-weight: 600; opacity: .55; margin-left: 2px; letter-spacing: 0; }
-.ov-meta { font-size: 11.5px; color: var(--muted); margin-top: 1px; }
-.ov-act { margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; flex: 0 0 auto; }
-.ov-last { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
-.ov-last a { color: var(--primary); margin-left: 8px; font-weight: 600; }
-.ov-btn {
-  border: 0; border-radius: 999px; padding: 7px 20px; cursor: pointer;
-  font-family: inherit; font-size: 13px; font-weight: 700; color: #fff;
-  background: var(--grad-primary); box-shadow: 0 3px 10px var(--primary-glow);
-  transition: transform .12s ease;
+.hm-hero-label { font-size: 12px; font-weight: 600; letter-spacing: .6px; color: rgba(255, 255, 255, .82); }
+.hm-hero-num {
+  font-size: 34px; font-weight: 800; line-height: 1.15; letter-spacing: .5px;
+  font-variant-numeric: tabular-nums;
 }
-.ov-btn:active { transform: scale(.95); }
+.hm-hero-num span { font-size: 13px; font-weight: 600; margin-left: 3px; opacity: .82; }
+.hm-hero-meta { font-size: 12.5px; color: rgba(255, 255, 255, .86); margin-top: 2px; }
+/* 断点续做：半透明玻璃条 + 白色主按钮 */
+.hm-resume {
+  position: relative; z-index: 1;
+  display: flex; align-items: center; gap: 10px;
+  margin-top: 14px; padding: 8px 8px 8px 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, .16); border: 1px solid rgba(255, 255, 255, .22);
+  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+}
+.hm-resume-info {
+  flex: 1; min-width: 0; font-size: 12.5px; color: rgba(255, 255, 255, .92);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.hm-resume-info b { font-weight: 800; font-variant-numeric: tabular-nums; }
+.hm-resume-link {
+  flex: 0 0 auto; border: 0; background: none; cursor: pointer; font-family: inherit;
+  font-size: 12.5px; font-weight: 600; color: rgba(255, 255, 255, .9); padding: 6px 4px;
+}
+.hm-resume-btn {
+  flex: 0 0 auto; border: 0; border-radius: 999px; padding: 8px 20px; cursor: pointer;
+  font-family: inherit; font-size: 13.5px; font-weight: 700;
+  background: #fff; color: var(--primary-dark);
+  box-shadow: 0 4px 12px rgba(10, 24, 70, .18);
+  transition: transform .1s ease;
+}
+.hm-resume-btn:active { transform: scale(.95); }
 
-/* 首页快捷磁贴：横排四宫格 + SVG 图标（紧凑，少占高度） */
-.quick-grid {
-  display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px;
+/* 快捷入口：一张卡里横排四个，图标用各自色系的淡底 */
+.quick-card {
+  display: grid; grid-template-columns: repeat(4, 1fr);
+  background: var(--card); border: 1px solid var(--line);
+  border-radius: 18px; padding: 12px 6px; margin-bottom: 14px;
+  box-shadow: var(--shadow-card);
 }
 .quick-tile {
-  display: flex; flex-direction: column; align-items: center; gap: 6px;
-  padding: 10px 2px 9px; border: none; cursor: pointer; font-family: inherit;
-  background: var(--card); border: 1px solid var(--glass-line); border-radius: 14px;
-  font-size: 11.5px; font-weight: 600; color: var(--text, #1c2333);
-  box-shadow: 0 2px 8px rgba(30, 50, 120, .06);
-  transition: transform .12s ease, box-shadow .15s ease;
+  display: flex; flex-direction: column; align-items: center; gap: 7px;
+  padding: 4px 2px; border: 0; background: none; cursor: pointer; font-family: inherit;
+  font-size: 12px; font-weight: 600; color: var(--text);
+  transition: transform .12s ease;
 }
-.quick-tile:active { transform: scale(.94); box-shadow: 0 1px 4px rgba(30, 50, 120, .08); }
+.quick-tile:active { transform: scale(.92); }
 .quick-ico {
-  width: 34px; height: 34px; border-radius: 11px; flex: 0 0 auto;
+  width: 44px; height: 44px; border-radius: 15px; flex: 0 0 auto;
   display: flex; align-items: center; justify-content: center;
+  color: var(--c, var(--primary));
+  background: color-mix(in srgb, var(--c, var(--primary)) 14%, transparent);
 }
-.quick-ico svg { width: 18px; height: 18px; display: block; }
+.quick-ico svg { width: 21px; height: 21px; display: block; }
+.quick-label { white-space: nowrap; }
 
-.bank-list { margin-top: 14px; }
+.bank-section-head {
+  display: flex; align-items: baseline; gap: 8px;
+  margin: 2px 4px 10px;
+}
+.bank-section-head b { font-size: 15px; font-weight: 700; }
+.bank-section-head span { font-size: 12px; color: var(--muted); }
+
+.bank-list { display: flex; flex-direction: column; gap: 10px; }
 .bank-card {
-  display: flex; align-items: center; background: var(--card);
-  border: 1px solid var(--glass-line);
-  border-radius: 14px; margin-bottom: 8px; overflow: hidden;
-  box-shadow: var(--shadow-soft);
-  transition: border-color .15s, box-shadow .15s;
+  display: flex; align-items: center; gap: 4px;
+  background: var(--card); border: 1px solid var(--line);
+  border-radius: 16px; padding: 10px 8px 10px 12px;
+  box-shadow: var(--shadow-card);
+  transition: border-color .15s;
 }
 .bank-card:active { border-color: var(--primary); }
-.bank-main { flex: 1; padding: 12px 4px 12px 14px; cursor: pointer; min-width: 0; }
-.bank-name { font-weight: 600; font-size: 15px; word-break: break-word; }
-.bank-meta { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+.bank-main {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px;
+  padding: 4px 0; cursor: pointer;
+}
+.bank-ava {
+  flex: 0 0 auto; width: 42px; height: 42px; border-radius: 13px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 17px; font-weight: 800;
+  color: var(--c, var(--primary));
+  background: color-mix(in srgb, var(--c, var(--primary)) 15%, transparent);
+}
+.bank-ava.c0 { --c: #1652f0; }
+.bank-ava.c1 { --c: #7c3aed; }
+.bank-ava.c2 { --c: #0e9f6e; }
+.bank-ava.c3 { --c: #d97706; }
+.bank-ava.c4 { --c: #e05656; }
+.bank-ava.c5 { --c: #0891b2; }
+.bank-txt { flex: 1; min-width: 0; }
+.bank-name { font-weight: 650; font-size: 15px; line-height: 1.4; word-break: break-word; }
+.bank-meta { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.na-badge {
+  display: inline-block; margin-left: 2px; padding: 0 6px; border-radius: 6px;
+  font-size: 11px; font-weight: 700; color: var(--bad); background: var(--bad-bg);
+}
 .bank-go {
   flex: 0 0 auto; border: 0; cursor: pointer; font-family: inherit;
-  font-size: 12.5px; font-weight: 600; color: var(--primary);
+  font-size: 12.5px; font-weight: 700; color: var(--primary);
   background: var(--surface-3); border-radius: 999px;
-  padding: 7px 13px; margin-right: 2px;
-  transition: transform .12s ease, background .15s;
+  padding: 7px 14px; transition: transform .12s ease, background .15s;
 }
 .bank-go:active { transform: scale(.95); background: var(--primary-soft); }
 .bank-menu {
-  flex: 0 0 auto; width: 36px; height: 36px; margin-right: 6px;
+  flex: 0 0 auto; width: 34px; height: 34px;
   display: flex; align-items: center; justify-content: center;
-  border: 0; border-radius: 50%; background: none; color: var(--muted);
-  font-size: 18px; line-height: 1; cursor: pointer;
+  border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer;
 }
+.bank-menu svg { width: 18px; height: 18px; display: block; }
 .bank-menu:active { background: var(--surface-2); }
 .bank-tag {
   display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 6px;
   font-size: 10px; font-weight: 600; vertical-align: 2px;
   color: var(--muted); background: var(--surface-2); border: 1px solid var(--line);
 }
-.bank-card.frozen { opacity: .55; }
+.bank-card.frozen { opacity: .62; }
+.bank-card.frozen .bank-ava { filter: grayscale(.7); }
 .bank-card.frozen .bank-name { font-weight: 500; }
 /* 选题页：已选信息 + 折叠/展开 同一行 */
 .pick-row { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
@@ -725,52 +778,14 @@ body {
   .stem { font-size: 15px; }
   .option { font-size: 14px; }
   .btn.big { font-size: 15px; }
-  .ov-num { font-size: 22px; }
+  .hm-hero-num { font-size: 29px; }
+  .quick-ico { width: 40px; height: 40px; border-radius: 13px; }
+  .bank-ava { width: 38px; height: 38px; border-radius: 12px; font-size: 16px; }
 }
 @media (min-width: 560px) {
   .stem { font-size: 17px; }
 }
 
-
-/* ---------- ⑤ 「我的」页（v1.7.2 主流化改版） ---------- */
-.me-hero {
-  display: flex; flex-direction: column; align-items: center; gap: 7px;
-  padding: 30px 16px 24px; text-align: center;
-  background: var(--hero-grad); border: none; color: #fff;
-}
-.me-hero .muted { color: rgba(255, 255, 255, .78); }
-.me-avatar {
-  width: 66px; height: 66px; border-radius: 22px;
-  display: flex; align-items: center; justify-content: center;
-  font-size: 30px; font-weight: 800; letter-spacing: 1px;
-  background: rgba(255, 255, 255, .16); border: 1px solid rgba(255, 255, 255, .3);
-  box-shadow: 0 8px 20px rgba(9, 24, 66, .22);
-  -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px);
-}
-.me-name { font-size: 19px; font-weight: 800; letter-spacing: 1px; }
-
-.me-list { padding: 6px 8px; }
-.me-entry {
-  display: flex; align-items: center; gap: 12px; width: 100%;
-  padding: 14px 10px; min-height: 56px;
-  background: none; border: none; border-radius: 12px;
-  font-family: inherit; font-size: 15px; color: var(--text);
-  cursor: pointer; text-align: left; transition: background .15s;
-}
-.me-entry:active { background: var(--surface-2); }
-.me-entry + .me-entry { position: relative; }
-.me-entry + .me-entry::before {
-  content: ''; position: absolute; top: 0; left: 56px; right: 10px;
-  height: 1px; background: var(--line);
-}
-.me-ico {
-  flex: 0 0 auto; width: 34px; height: 34px; border-radius: 11px;
-  display: flex; align-items: center; justify-content: center;
-  color: #fff; font-size: 16px; box-shadow: 0 3px 8px rgba(15, 30, 70, .18);
-}
-.me-label { flex: 0 0 auto; font-weight: 650; }
-.me-entry .muted { flex: 1 1 auto; text-align: right; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.me-chev { flex: 0 0 auto; color: var(--muted); font-size: 22px; line-height: 1; font-weight: 300; }
 
 /* ========== ⑤ 题库体检 / 能力估分 / 每日一练 ========== */
 /* 新增语义色（告警）：日间 / 夜间两套主题都要有，避免深色模式下刺眼 */
@@ -811,25 +826,34 @@ html.dark {
 .daily-bank-progress i { display: block; height: 100%; border-radius: inherit; background: var(--ok); }
 .daily-bank-bottom .btn { flex: 0 0 auto; min-height: 38px; padding: 8px 15px; font-size: 13px; }
 
-/* ---- 每日一练卡片（首页）：一行标题 + 右侧按钮，进度条压在卡片底边 ---- */
+/* ---- 每日一练卡片（首页）：淡蓝底轻卡，不再和英雄卡抢渐变 ---- */
 .daily-card {
   position: relative; overflow: hidden;
   display: flex; align-items: center; gap: 12px;
-  background: var(--grad-primary); color: var(--on-primary);
-  border-radius: var(--radius); padding: 14px 16px 16px;
-  margin-bottom: 12px;
-  box-shadow: 0 10px 26px -8px var(--primary-glow);
+  background: var(--surface-3); color: var(--text);
+  border: 1px solid color-mix(in srgb, var(--primary) 18%, transparent);
+  border-radius: 18px; padding: 14px 16px 16px; margin-bottom: 12px;
+  cursor: pointer; transition: transform .12s ease;
 }
+.daily-card:active { transform: scale(.99); }
+.daily-ico {
+  flex: 0 0 auto; width: 40px; height: 40px; border-radius: 13px;
+  display: flex; align-items: center; justify-content: center;
+  color: #fff; background: var(--grad-primary); box-shadow: 0 4px 12px var(--primary-glow);
+}
+.daily-ico svg { width: 20px; height: 20px; display: block; }
 .daily-body { flex: 1; min-width: 0; }
-.daily-top { display: flex; align-items: center; gap: 8px; font-size: 12px; opacity: .9; }
-.daily-streak { margin-left: auto; font-weight: 700; }
-.daily-title { font-size: 18px; font-weight: 800; margin: 2px 0 1px; letter-spacing: .2px; }
-.daily-sub { font-size: 12px; opacity: .85; }
-.daily-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(255, 255, 255, .25); }
-.daily-bar i { display: block; height: 100%; background: #fff; transition: width .3s; }
+.daily-top { display: flex; align-items: center; gap: 8px; font-size: 11.5px; }
+.daily-eyebrow { color: var(--muted); font-weight: 600; }
+.daily-streak { margin-left: auto; font-weight: 700; color: var(--primary); }
+.daily-title { font-size: 16.5px; font-weight: 800; margin: 2px 0 1px; letter-spacing: .2px; }
+.daily-sub { font-size: 12px; color: var(--muted); }
+.daily-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: color-mix(in srgb, var(--primary) 16%, transparent); }
+.daily-bar i { display: block; height: 100%; background: var(--primary); transition: width .3s; }
 .daily-btn {
   flex: 0 0 auto; border-radius: 999px; padding: 8px 16px; font-weight: 700; font-size: 13px;
-  background: #fff; color: var(--primary-dark); cursor: pointer;
+  background: var(--grad-primary); color: var(--on-primary);
+  box-shadow: 0 4px 12px var(--primary-glow);
 }
 .daily-btn:active { transform: scale(.97); }
 
@@ -1140,42 +1164,13 @@ button:focus-visible, summary:focus-visible, [role="button"]:focus-visible {
   outline: 3px solid var(--primary-glow); outline-offset: 2px;
 }
 
-/* 题库：概览、每日一练、快捷入口各只出现一次；题库列表合并为轻量分组。 */
-.ov-card { padding: 12px 14px; margin-bottom: 8px; }
-.ov-total { font-size: 27px; line-height: 1.2; }
-.ov-cells { margin-top: 10px; padding: 9px 4px; border-radius: 12px; background: var(--surface-2); }
-.ov-cell + .ov-cell { border-left: 1px solid var(--line); }
-.daily-card { gap: 10px; margin-bottom: 8px; padding: 10px 14px 12px; box-shadow: 0 6px 16px -10px var(--primary-glow); }
-.daily-title { margin-top: 1px; font-size: 17px; }
-.daily-btn { padding: 7px 14px; }
-.quick-grid {
-  gap: 0; margin-bottom: 10px; padding: 4px;
-  background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
-  box-shadow: var(--shadow-card);
-}
-.quick-tile { padding: 8px 4px; background: transparent; border: 0; box-shadow: none; }
-.quick-tile:active { background: var(--surface-2); }
-.quick-icon { width: 34px; height: 34px; margin-bottom: 5px; border-radius: 10px; }
-.quick-label { font-size: 13px; }
-.bank-section-head, .review-list-head {
+/* 复习列表的分组标题（题库首页的标题样式已随 v1.12.0 首页重做迁到上面） */
+.review-list-head {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
   margin: 2px 2px 8px;
 }
-.bank-section-head b, .review-list-head b { font-size: 16px; }
-.bank-section-head span, .review-list-head span { color: var(--muted); font-size: 12px; }
-.bank-list {
-  padding: 0 14px; overflow: hidden;
-  background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
-  box-shadow: var(--shadow-card);
-}
-.bank-list .bank-card {
-  margin: 0; padding: 12px 0; border: 0; border-bottom: 1px solid var(--line);
-  border-radius: 0; box-shadow: none;
-}
-.bank-list .bank-card:last-child { border-bottom: 0; }
-.bank-list > .muted { padding: 12px 0 0; }
-.bank-card .bank-title { font-size: 16px; }
-.bank-more { margin-top: 12px; }
+.review-list-head b { font-size: 16px; }
+.review-list-head span { color: var(--muted); font-size: 12px; }
 
 /* 练习：首屏只呈现范围、模式、开始；高级设置按真实选择显示摘要。 */
 .setup-range-card, .setup-mode-card { padding: 16px; }
@@ -1311,31 +1306,6 @@ button:focus-visible, summary:focus-visible, [role="button"]:focus-visible {
 .trend-body { padding: 0 16px 16px; border-top: 1px solid var(--line); }
 .trend-title { margin: 16px 0 10px; font-size: 14px; font-weight: 650; }
 
-/* 我的：身份卡改为紧凑横排，四个入口采用统一 SVG 图标与双行说明。 */
-.me-hero { display: flex; flex-direction: row; align-items: center; gap: 0; padding: 14px 16px; color: var(--text); text-align: left; background: var(--card); }
-.me-hero .muted { color: var(--muted); }
-.me-avatar {
-  flex: 0 0 auto; width: 48px; height: 48px; margin: 0; border: 0; border-radius: 14px;
-  color: #fff; font-size: 24px; background: var(--primary); box-shadow: none;
-  -webkit-backdrop-filter: none; backdrop-filter: none;
-}
-.me-hero-copy { flex: 1 1 auto; min-width: 0; margin-left: 12px; }
-.me-name { font-size: 18px; }
-.me-version {
-  flex: 0 0 auto; margin-left: 8px; padding: 4px 8px; color: var(--muted);
-  font-size: 11px; background: var(--surface-2); border-radius: 8px;
-}
-.me-section-title { margin: 18px 4px 8px; color: var(--muted); font-size: 13px; }
-.me-list { padding: 0 14px; }
-.me-entry { min-height: 72px; gap: 12px; padding: 14px 0; }
-.me-ico { flex: 0 0 auto; width: 36px; height: 36px; border-radius: 10px; }
-.me-ico svg { width: 20px; height: 20px; }
-.me-entry .me-label { flex: 1 1 auto; min-width: 0; font-size: 15px; text-align: left; }
-.me-entry .me-label small { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; font-weight: 400; line-height: 1.4; }
-.me-entry .me-chev { flex: 0 0 auto; }
-.me-entry + .me-entry::before { left: 0; right: 0; }
-.me-footnote { margin: 16px 10px 0; color: var(--muted); font-size: 12px; line-height: 1.6; text-align: center; }
-
 /* ---------- 统计页 v2：概况、行动、趋势、章节、记录 ---------- */
 .stats-overview { display: flex; align-items: center; gap: 16px; margin-bottom: 10px; padding: 16px; }
 .overview-ring {
@@ -1427,6 +1397,168 @@ button:focus-visible, summary:focus-visible, [role="button"]:focus-visible {
 @media (prefers-reduced-motion: reduce) {
   .advanced-card summary i, .trend-card summary i { transition: none; }
 }
+
+/* ========== ⑥ 自定义弹窗（v1.12.0：替换原生 confirm / prompt） ==========
+   原生 confirm 在 WebView 里是系统白框（标题还写着「网址为 file:// 的网页显示」），
+   跟整套界面完全不搭。这里统一成主题化模态框：居中、圆角、跟随日/夜主题。 */
+.dlg-mask {
+  position: fixed; inset: 0; z-index: 120;
+  display: flex; align-items: center; justify-content: center;
+  padding: 24px 20px;
+  background: rgba(8, 12, 24, .56);
+  -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
+  animation: dlg-fade .16s ease both;
+}
+.dlg-mask.out { animation: dlg-fade .14s ease reverse both; pointer-events: none; }
+@keyframes dlg-fade { from { opacity: 0; } to { opacity: 1; } }
+
+.dlg {
+  width: 100%; max-width: 340px; max-height: 82vh;
+  display: flex; flex-direction: column;
+  padding: 22px 20px 16px;
+  background: var(--card); color: var(--text);
+  border: 1px solid var(--glass-line); border-radius: 22px;
+  box-shadow: 0 26px 64px rgba(8, 14, 34, .34), 0 4px 14px rgba(8, 14, 34, .12);
+  animation: dlg-pop .2s cubic-bezier(.2, .9, .3, 1.08) both;
+}
+@keyframes dlg-pop { from { opacity: 0; transform: translateY(14px) scale(.96); } to { opacity: 1; transform: none; } }
+
+.dlg-title { flex: 0 0 auto; font-size: 17px; font-weight: 700; line-height: 1.4; text-align: center; overflow-wrap: anywhere; }
+.dlg-msg {
+  flex: 0 1 auto; min-height: 0;
+  margin-top: 8px; font-size: 14px; line-height: 1.65; color: var(--exp-text);
+  text-align: center; overflow-wrap: anywhere;
+  overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+}
+.dlg-msg.long { text-align: left; font-size: 13.5px; }
+.dlg-input {
+  margin-top: 14px; width: 100%; padding: 12px 14px;
+  font-size: 15px; font-family: inherit; color: var(--text);
+  background: var(--surface-2); border: 1.5px solid var(--line); border-radius: 12px;
+  outline: none; -webkit-appearance: none; appearance: none;
+  transition: border-color .15s, box-shadow .15s, background-color .15s;
+}
+.dlg-input:focus { background: var(--card); border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-glow); }
+.dlg-actions { flex: 0 0 auto; display: flex; gap: 10px; margin-top: 20px; }
+.dlg-btn {
+  flex: 1 1 0; min-width: 0; min-height: 46px; padding: 10px 12px;
+  border: 1px solid var(--line); border-radius: 14px;
+  background: var(--surface-2); color: var(--text);
+  font-size: 15px; font-weight: 600; font-family: inherit; cursor: pointer;
+  transition: transform .08s ease, opacity .15s, box-shadow .15s;
+}
+.dlg-btn:active { transform: scale(.97); }
+.dlg-btn.primary {
+  background: var(--grad-primary); border-color: transparent; color: var(--on-primary);
+  box-shadow: 0 6px 16px var(--primary-glow);
+}
+.dlg-btn.danger {
+  background: var(--bad); border-color: transparent; color: #fff;
+  box-shadow: 0 6px 16px rgba(239, 68, 68, .3);
+}
+@media (max-width: 360px) {
+  .dlg { padding: 20px 16px 14px; border-radius: 20px; }
+  .dlg-title { font-size: 16px; }
+  .dlg-btn { min-height: 44px; font-size: 14.5px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dlg-mask, .dlg { animation: none; }
+}
+
+/* ========== ⑦ 「我的」页（v1.12.0 重做） ==========
+   头部：渐变身份卡 + 三格数据（题库 / 题目 / 笔记，数据都是页面本来就要读的）；
+   列表：图标改淡底同色系、双行说明、SVG 箭头，行高与首页题库卡统一。 */
+.me-hero {
+  position: relative; overflow: hidden;
+  display: block; padding: 18px 18px 16px; margin-bottom: 4px;
+  border: 0; border-radius: 20px; color: #fff; text-align: left;
+  background: var(--hero-grad);
+  box-shadow: 0 14px 30px -14px var(--primary-glow);
+}
+.me-hero::after {
+  content: ''; position: absolute; top: -52px; right: -38px;
+  width: 156px; height: 156px; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle, rgba(255, 255, 255, .26) 0%, rgba(255, 255, 255, 0) 68%);
+}
+.me-hero-top { position: relative; z-index: 1; display: flex; align-items: center; gap: 14px; }
+.me-avatar {
+  flex: 0 0 auto; width: 54px; height: 54px; margin: 0;
+  border-radius: 17px; border: 1px solid rgba(255, 255, 255, .32);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 25px; font-weight: 800; letter-spacing: 1px; color: #fff;
+  background: rgba(255, 255, 255, .18);
+  box-shadow: 0 8px 20px rgba(9, 24, 66, .2);
+  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+}
+.me-hero-copy { flex: 1 1 auto; min-width: 0; margin: 0; }
+.me-name { font-size: 19px; font-weight: 800; letter-spacing: .5px; color: #fff; }
+.me-sub { margin-top: 2px; font-size: 12px; color: rgba(255, 255, 255, .84); }
+.me-version {
+  flex: 0 0 auto; margin: 0; padding: 4px 10px; border-radius: 999px;
+  font-size: 11px; font-weight: 600; color: #fff;
+  background: rgba(255, 255, 255, .18); border: 1px solid rgba(255, 255, 255, .24);
+}
+.me-stats {
+  position: relative; z-index: 1;
+  display: grid; grid-template-columns: repeat(3, 1fr);
+  margin-top: 16px; padding: 12px 4px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, .14); border: 1px solid rgba(255, 255, 255, .2);
+}
+.me-stat { text-align: center; min-width: 0; }
+.me-stat + .me-stat { border-left: 1px solid rgba(255, 255, 255, .22); }
+.me-stat b {
+  display: block; font-size: 20px; font-weight: 800; line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.me-stat span { font-size: 11.5px; color: rgba(255, 255, 255, .84); }
+
+.me-section-title { margin: 18px 4px 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.me-list { padding: 4px 6px; }
+.me-entry {
+  display: flex; align-items: center; gap: 12px; width: 100%;
+  min-height: 64px; padding: 12px 8px;
+  background: none; border: 0; border-radius: 14px; cursor: pointer; text-align: left;
+  font-family: inherit; font-size: 15px; color: var(--text);
+  transition: background .15s;
+}
+.me-entry:active { background: var(--surface-2); }
+.me-entry + .me-entry { position: relative; }
+.me-entry + .me-entry::before {
+  content: ''; position: absolute; top: 0; left: 60px; right: 8px;
+  height: 1px; background: var(--line);
+}
+.me-ico {
+  flex: 0 0 auto; width: 40px; height: 40px; border-radius: 13px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 16px; box-shadow: none;
+  color: var(--c, var(--primary));
+  background: color-mix(in srgb, var(--c, var(--primary)) 14%, transparent);
+}
+.me-ico svg { width: 20px; height: 20px; display: block; }
+.me-entry .me-label { flex: 1 1 auto; min-width: 0; font-size: 15px; font-weight: 650; text-align: left; }
+.me-entry .me-label small {
+  display: block; margin-top: 3px; color: var(--muted);
+  font-size: 12px; font-weight: 400; line-height: 1.4;
+}
+.me-chev { flex: 0 0 auto; display: flex; align-items: center; color: var(--muted); font-size: 0; }
+.me-chev svg { width: 18px; height: 18px; display: block; }
+.me-footnote { margin: 18px 10px 0; color: var(--muted); font-size: 12px; line-height: 1.6; text-align: center; }
+@media (max-width: 360px) {
+  .me-avatar { width: 48px; height: 48px; font-size: 22px; }
+  .me-name { font-size: 17px; }
+  .me-stat b { font-size: 18px; }
+}
+
+/* 「我的」入口图标配色：夜间把偏暗的石板灰提亮，避免图标糊在深色卡片里 */
+.me-ico.c-primary { --c: var(--primary); }
+.me-ico.c-amber { --c: #d97706; }
+.me-ico.c-slate { --c: #64748b; }
+.me-ico.c-green { --c: #3d8f5f; }
+html.dark .me-ico.c-amber { --c: #f0a43a; }
+html.dark .me-ico.c-slate { --c: #9aa7bd; }
+html.dark .me-ico.c-green { --c: #5fb883; }
 
 </style>
 </head>
@@ -6316,7 +6448,7 @@ const StatsModel = (() => {
   <script>
 /* ========== 主应用：hash 路由 + 页面渲染 ========== */
 const App = (() => {
-  const VERSION = '1.11.0'; // 与 apk-src/app/build.gradle 的 versionName 保持一致（build-single.mjs 会按 tag 覆盖）
+  const VERSION = '1.12.0'; // 与 apk-src/app/build.gradle 的 versionName 保持一致（build-single.mjs 会按 tag 覆盖）
   let session = null; // 当前答题会话
 
   const $view = () => document.getElementById('view');
@@ -6547,7 +6679,80 @@ const App = (() => {
     el._t = setTimeout(() => el.classList.remove('show'), ms);
   }
 
-  function confirmDialog(msg) { return window.confirm(msg); }
+  /* ================= 自定义弹窗（v1.12.0：替换原生 confirm / prompt） =================
+     原生 window.confirm 在 WebView 里会顶出「网址为 file:// 的网页显示：」这种系统白框，
+     标题栏、圆角、深色模式全都不跟界面走，点起来很突兀。这里统一换成主题化的居中模态框：
+       confirmDialog(msg, opts)        -> Promise<boolean>
+       promptDialog(title, initial)    -> Promise<string | null>
+     行为与原生保持一致：Esc / 点遮罩 = 取消，Enter = 确定；打开期间锁住页面滚动。 */
+  function uiDialog(o) {
+    return new Promise(resolve => {
+      const hasInput = o.input !== undefined && o.input !== null;
+      const mask = document.createElement('div');
+      mask.className = 'dlg-mask';
+      mask.innerHTML = `
+        <div class="dlg" role="dialog" aria-modal="true">
+          ${o.title ? '<div class="dlg-title"></div>' : ''}
+          <div class="dlg-msg"></div>
+          ${hasInput ? '<input class="dlg-input" type="text" autocomplete="off">' : ''}
+          <div class="dlg-actions">
+            <button type="button" class="dlg-btn" data-a="cancel"></button>
+            <button type="button" class="dlg-btn ${o.danger ? 'danger' : 'primary'}" data-a="ok"></button>
+          </div>
+        </div>`;
+      /* 文本一律走 textContent：题库名、题干里常有 < > &，不能当 HTML 解析 */
+      const titleEl = mask.querySelector('.dlg-title');
+      if (titleEl) titleEl.textContent = o.title;
+      const msgEl = mask.querySelector('.dlg-msg');
+      const msgText = String(o.message == null ? '' : o.message);
+      msgText.split('\n').forEach((line, i) => {
+        if (i) msgEl.appendChild(document.createElement('br'));
+        msgEl.appendChild(document.createTextNode(line));
+      });
+      /* 长说明（费用预估、回收站提示）左对齐更好读，短句居中 */
+      if (msgText.length > 36 || msgText.split('\n').length > 2) msgEl.classList.add('long');
+      if (!o.message) msgEl.style.display = 'none';
+      const inputEl = mask.querySelector('.dlg-input');
+      if (inputEl) {
+        inputEl.value = o.input;
+        if (o.placeholder) inputEl.placeholder = o.placeholder;
+        if (o.maxlength) inputEl.maxLength = o.maxlength;
+      }
+      mask.querySelector('[data-a="cancel"]').textContent = o.cancelText || '取消';
+      mask.querySelector('[data-a="ok"]').textContent = o.confirmText || '确定';
+
+      let done = false;
+      const close = (val) => {
+        if (done) return;
+        done = true;
+        document.removeEventListener('keydown', onKey, true);
+        mask.classList.add('out');
+        setTimeout(() => mask.remove(), 160);
+        resolve(val);
+      };
+      const ok = () => close(hasInput ? inputEl.value : true);
+      const cancel = () => close(hasInput ? null : false);
+      function onKey(e) {
+        if (e.key === 'Escape') { e.preventDefault(); cancel(); }
+        else if (e.key === 'Enter') { e.preventDefault(); ok(); }
+      }
+      mask.querySelector('[data-a="ok"]').onclick = ok;
+      mask.querySelector('[data-a="cancel"]').onclick = cancel;
+      mask.onclick = e => { if (e.target === mask) cancel(); };
+      document.addEventListener('keydown', onKey, true);
+      document.body.appendChild(mask);
+      /* 输入框直接聚焦（改名场景要打字）；确认类弹窗不抢焦点，避免手机上键盘乱弹 */
+      if (inputEl) { try { inputEl.focus(); inputEl.select(); } catch (e) { /* 忽略 */ } }
+    });
+  }
+
+  async function confirmDialog(msg, opts = {}) {
+    return uiDialog({ title: '提示', message: msg, confirmText: '确定', cancelText: '取消', ...opts });
+  }
+
+  async function promptDialog(title, initial = '', opts = {}) {
+    return uiDialog({ title, message: opts.message || '', input: initial, placeholder: opts.placeholder, maxlength: opts.maxlength, confirmText: opts.confirmText || '确定', cancelText: '取消' });
+  }
 
   /* v1.8.16 兜底：旧进度被新练习顶掉前，自动存一条「练习（未完成）」进练习记录，永不真丢 */
   async function archivePartialSession(data) {
@@ -6587,7 +6792,7 @@ const App = (() => {
     const answered = (data.answered || []).length + (data.examAnswers || []).length;
     if (!answered) return true;
     if (answered < data.ids.length) {
-      const go = confirmDialog(`上次有没做完的练习（已答 ${answered}/${data.ids.length} 题）。\n开始新练习会丢掉这份进度，确定继续？`);
+      const go = await confirmDialog(`上次有没做完的练习（已答 ${answered}/${data.ids.length} 题）。\n开始新练习会丢掉这份进度，确定继续？`, { title: '放弃上次进度？', confirmText: '继续开新练习' });
       if (!go) return false;
     }
     try { await archivePartialSession(data); } catch (e) { /* 静默 */ }
@@ -6615,7 +6820,7 @@ const App = (() => {
   function setInlineLock(on) { sheetLock.inline = !!on; applyPageLock(); }
   function setupSheetScrollLock() {
     const sync = () => {
-      sheetLock.mask = !!document.querySelector('.sheet-mask');
+      sheetLock.mask = !!document.querySelector('.sheet-mask, .dlg-mask');
       applyPageLock();
     };
     try { new MutationObserver(sync).observe(document.body, { childList: true }); } catch (e) { /* 老内核忽略 */ }
@@ -6855,9 +7060,17 @@ const App = (() => {
     if (!session.inExam) return navigate('#/quiz-result');
     if (!auto) {
       const left = session.total - session.progress.done;
-      const msg = left ? `确定交卷？还有 ${left} 题未作答（未答按错计）。` : '确定交卷？已全部作答。';
-      if (!confirmDialog(msg)) return;
+      const msg = left ? `还有 ${left} 题未作答（未答按错计）。` : '已全部作答。';
+      confirmDialog(msg, { title: '确定交卷？', confirmText: '交卷' }).then(ok => { if (ok) doSubmitExam(false); });
+      return;
     }
+    doSubmitExam(true);
+  }
+
+  function doSubmitExam(auto) {
+    /* 确认框开着的时候倒计时可能刚好到点自动交卷，再点「交卷」不能判第二次 */
+    if (!session || session._examSubmitted) return;
+    session._examSubmitted = true;
     clearExamTimer();
     const r = session.grade();
     DB.metaSet('lastSession', null);
@@ -6872,13 +7085,17 @@ const App = (() => {
     const p = session.progress;
     const left = session.total - p.done;
     const msg = left
-      ? `确定提交本次题库？已答 ${p.done} 题，还有 ${left} 题未作答（未答不计入统计）。`
-      : `确定提交本次题库？已全部作答（${p.done} 题）。`;
-    if (!confirmDialog(msg)) return;
+      ? `已答 ${p.done} 题，还有 ${left} 题未作答（未答不计入统计）。`
+      : `已全部作答（${p.done} 题）。`;
+    confirmDialog(msg, { title: '确定提交本次题库？', confirmText: '提交' }).then(ok => { if (ok) doSubmitSession(); });
+  }
+
+  function doSubmitSession() {
+    if (!session || session._submitted) return;
     clearExamTimer();
     session._submitted = true; // 防止提交后返回答题页继续作答
     DB.metaSet('lastSession', null);
-    toast(`已提交 · 已答 ${p.done} 题`);
+    toast(`已提交 · 已答 ${session.progress.done} 题`);
     navigate('#/quiz-result');
   }
 
@@ -6904,42 +7121,44 @@ const App = (() => {
     const secTotal = banks.reduce((s, b) => s + (b.sections || []).length, 0);
 
     $view().innerHTML = `
-      <div class="ov-card">
-        <div class="ov-main">
-          <div class="ov-num">${total}<span>题</span></div>
-          <div class="ov-meta">${banks.length} 个题库${secTotal ? ` · ${secTotal} 章` : ''}</div>
+      <section class="hm-hero">
+        <div class="hm-hero-main">
+          <div class="hm-hero-label">题目总量</div>
+          <div class="hm-hero-num">${total}<span>题</span></div>
+          <div class="hm-hero-meta">${banks.length} 个题库${secTotal ? ` · ${secTotal} 章` : ''}</div>
         </div>
         ${last ? `
-        <div class="ov-act">
-          <div class="ov-last">上次 ${Math.min(last.index + 1, last.ids.length)}/${last.ids.length} 题<a onclick="App.clearProgress()">重来</a></div>
-          <button class="ov-btn" onclick="App.resumeLast()">继续</button>
+        <div class="hm-resume">
+          <div class="hm-resume-info">上次做到 <b>${Math.min(last.index + 1, last.ids.length)}/${last.ids.length}</b> 题</div>
+          <button class="hm-resume-link" onclick="App.clearProgress()">重来</button>
+          <button class="hm-resume-btn" onclick="App.resumeLast()">继续</button>
         </div>` : ''}
-      </div>
+      </section>
       <div id="daily-slot"></div>
-      <div class="quick-grid">
+      <div class="quick-card">
         <button class="quick-tile" onclick="App.navigate('#/star')">
-          <span class="quick-ico" style="background:rgba(245,158,11,.16);color:#d97706">
+          <span class="quick-ico" style="--c:#d97706">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/></svg>
           </span>
-          <span>收藏夹</span>
+          <span class="quick-label">收藏夹</span>
         </button>
         <button class="quick-tile" onclick="App.navigate('#/canon')">
-          <span class="quick-ico" style="background:rgba(139,92,246,.14);color:#7c3aed">
+          <span class="quick-ico" style="--c:#7c3aed">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M9 11h6"/><path d="M9 15h4"/></svg>
           </span>
-          <span>粘贴导入</span>
+          <span class="quick-label">粘贴导入</span>
         </button>
         <button class="quick-tile" onclick="App.navigate('#/search')">
-          <span class="quick-ico" style="background:rgba(16,163,127,.14);color:#0e9f6e">
+          <span class="quick-ico" style="--c:#0e9f6e">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
           </span>
-          <span>搜题</span>
+          <span class="quick-label">搜题</span>
         </button>
         <button class="quick-tile" onclick="App.wrongRedo()">
-          <span class="quick-ico" style="background:rgba(239,68,68,.14);color:#e05656">
+          <span class="quick-ico" style="--c:#e05656">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 8v4l3 2"/></svg>
           </span>
-          <span>错题重做</span>
+          <span class="quick-label">错题重做</span>
         </button>
       </div>
       <div class="bank-section-head"><b>题库列表</b><span>${banks.length} 个题库</span></div>
@@ -6970,17 +7189,31 @@ const App = (() => {
       return arr.slice().sort((a, b) => (a.frozen ? 1 : 0) - (b.frozen ? 1 : 0));
     }
 
+    /* 题库头像：取名字首字 + 按名字哈希固定配色（同一个库每次进来颜色一样） */
+    function avaOf(name) {
+      const s = String(name == null ? '' : name).trim();
+      let h = 0;
+      for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+      return { ch: (s[0] || '题').toUpperCase(), c: h % 6 };
+    }
+
     function cardHtml(b) {
       const na = info[b.id]?.noAns || 0;
       const secs = (b.sections || []).length;
+      const ava = avaOf(b.name);
       return `
         <div class="bank-card${b.frozen ? ' frozen' : ''}" data-bid="${b.id}">
           <div class="bank-main" onclick="App.startBank('${b.id}')">
-            <div class="bank-name">${escapeHtml(b.name)}${b.frozen ? '<span class="bank-tag">冻结</span>' : ''}</div>
-            <div class="bank-meta">${b.count || 0} 题${secs ? ` · ${secs} 章` : ''} · ${new Date(b.createdAt).toLocaleDateString()}${na ? ` · <b style="color:var(--bad)">${na} 题缺答案</b>` : ''}</div>
+            <span class="bank-ava c${ava.c}">${escapeHtml(ava.ch)}</span>
+            <div class="bank-txt">
+              <div class="bank-name">${escapeHtml(b.name)}${b.frozen ? '<span class="bank-tag">冻结</span>' : ''}</div>
+              <div class="bank-meta">${b.count || 0} 题${secs ? ` · ${secs} 章` : ''} · ${new Date(b.createdAt).toLocaleDateString()}${na ? ` · <b class="na-badge">${na} 题缺答案</b>` : ''}</div>
+            </div>
           </div>
           ${b.count ? `<button class="bank-go" onclick="event.stopPropagation();App.navigate('#/bank/${b.id}')">选题</button>` : ''}
-          <button class="bank-menu" aria-label="题库操作" onclick="event.stopPropagation();App.bankMenu('${b.id}')">⋯</button>
+          <button class="bank-menu" aria-label="题库操作" onclick="event.stopPropagation();App.bankMenu('${b.id}')">
+            <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
+          </button>
         </div>`;
     }
 
@@ -6989,8 +7222,10 @@ const App = (() => {
       const show = expanded ? arr : arr.slice(0, LIMIT);
       listEl.innerHTML = arr.length
         ? show.map(cardHtml).join('') + (arr.length > LIMIT && !expanded
-          ? `<div class="muted small center">已显示 ${show.length} / ${arr.length} 个题库</div>` : '')
-        : `<div class="empty" style="padding:30px 0">没有匹配的题库<br><span class="muted small">清空搜索框可看全部</span></div>`;
+          ? `<div class="muted small center" style="margin-top:10px">已显示 ${show.length} / ${arr.length} 个题库</div>` : '')
+        : (banks.length
+          ? `<div class="empty" style="padding:30px 0">没有匹配的题库<br><span class="muted small">清空搜索框可看全部</span></div>`
+          : `<div class="empty" style="padding:34px 0">还没有题库<br><span class="muted small">用上面的「粘贴导入」把题目导进来</span></div>`);
       if (!moreBtn) return;
       if (arr.length > LIMIT) {
         moreBtn.style.display = '';
@@ -7012,7 +7247,7 @@ const App = (() => {
     /* ---- 首帧之后再补这两块（都要扫全部题目，放前面会让首页白一下） ---- */
     setTimeout(async () => {
       const view0 = $view();
-      const alive = () => view0 && view0.isConnected && !!view0.querySelector('.ov-card');
+      const alive = () => view0 && view0.isConnected && !!view0.querySelector('.hm-hero');
       if (!alive()) return;
       try {
         for (const b of banks) {
@@ -7029,8 +7264,7 @@ const App = (() => {
           if (metaEl && !metaEl.querySelector('.na-badge')) {
             const tag = document.createElement('b');
             tag.className = 'na-badge';
-            tag.style.color = 'var(--bad)';
-            tag.textContent = ` · ${na} 题缺答案`;
+            tag.textContent = `${na} 题缺答案`;
             metaEl.appendChild(tag);
           }
         }
@@ -7044,8 +7278,11 @@ const App = (() => {
         if (!slot) return;
         slot.innerHTML = `
       <div class="daily-card" onclick="App.navigate('#/daily')">
+        <span class="daily-ico">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="16" rx="3"/><path d="M8 2.5v4M16 2.5v4M3.5 9.5h17"/><path d="M8.5 14l2.2 2.2 4.3-4.4"/></svg>
+        </span>
         <div class="daily-body">
-          <div class="daily-top"><span>每日一练 · 按题库</span><span class="daily-streak">连续 ${st.days || 0} 天</span></div>
+          <div class="daily-top"><span class="daily-eyebrow">每日一练 · 按题库</span><span class="daily-streak">连续 ${st.days || 0} 天</span></div>
           <div class="daily-title">${d.pending ? '还有 ' + d.pending + ' 个题库没练' : '今天全部练完 ✓'}</div>
           <div class="daily-sub">${d.pending
             ? `每库 ${d.size} 题 · 已完成 ${d.done}/${d.total}`
@@ -7073,7 +7310,9 @@ const App = (() => {
 
   async function delBank(id) {
     const b = await DB.bankGet(id);
-    if (!confirmDialog(`删除题库「${b.name}」及其全部题目？`)) return;
+    if (!b) return toast('题库不存在');
+    const ok = await confirmDialog(`题库「${b.name}」及其全部 ${b.count || 0} 道题目都会被删除，删除后无法恢复。`, { title: '删除题库？', confirmText: '删除', danger: true });
+    if (!ok) return;
     await DB.bankDelete(id);
     render();
     toast('已删除');
@@ -7082,7 +7321,7 @@ const App = (() => {
   async function renameBank(id) {
     const b = await DB.bankGet(id);
     if (!b) return;
-    const name = prompt('修改题库名称：', b.name);
+    const name = await promptDialog('修改题库名称', b.name, { maxlength: 40, confirmText: '保存' });
     if (name === null) return;
     const n = name.trim().slice(0, 40);
     if (!n) return toast('名称不能为空');
@@ -7380,7 +7619,7 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
         importStatus.textContent = '⚠ 没有解析到任何题目，请对照「格式说明」检查（题目要有题干行，选择题要有 A./B. 选项行）';
         return;
       }
-      if (!confirmDialog(`导入 ${r.stats.total} 题到新题库？${r.stats.missing ? `\n其中 ${r.stats.missing} 题缺答案，导入后可在题库列表「补答案」。` : ''}`)) return;
+      if (!await confirmDialog(`共 ${r.stats.total} 题。${r.stats.missing ? `\n其中 ${r.stats.missing} 题缺答案，导入后可在题库列表「补答案」。` : ''}`, { title: '导入到新题库？', confirmText: '导入' })) return;
       const name = (document.getElementById('canon-name').value.trim()
         || `范式导入 ${new Date().toLocaleDateString()}`).slice(0, 40);
       const bank = {
@@ -8485,7 +8724,7 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
     document.getElementById('del-sel').onclick = async () => {
       if (!sel.size) return toast('请先勾选要删除的题');
       const del = qs.filter(q => sel.has(q.id));
-      if (!confirmDialog(`删除选中 ${del.length} 题？\n删除后进入回收站，可在回收站恢复或彻底删除。`)) return;
+      if (!await confirmDialog(`将删除选中的 ${del.length} 题。\n删除后进入回收站，可在回收站恢复或彻底删除。`, { title: '删除选中题目？', confirmText: '删除', danger: true })) return;
       await DB.recycleAdd(bank, del);
       for (const q of del) await DB.questionDelete(q.id);
       await DB.bankUpdateCount(bankId);
@@ -8536,14 +8775,14 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
     });
     $view().querySelectorAll('[data-purge]').forEach(b => {
       b.onclick = async () => {
-        if (!confirmDialog('彻底删除这道题？删除后不可恢复！')) return;
+        if (!await confirmDialog('这道题会从回收站里彻底删除，之后无法恢复。', { title: '彻底删除这道题？', confirmText: '彻底删除', danger: true })) return;
         await DB.recycleRemove(b.dataset.purge);
         toast('已彻底删除');
         render();
       };
     });
     document.getElementById('clear-bin').onclick = async () => {
-      if (!confirmDialog(`彻底删除回收站全部 ${bin.length} 题？删除后不可恢复！`)) return;
+      if (!await confirmDialog(`回收站里的全部 ${bin.length} 题都会被彻底删除，之后无法恢复。`, { title: '清空回收站？', confirmText: '全部彻底删除', danger: true })) return;
       await DB.recycleClear();
       toast('回收站已清空');
       render();
@@ -8701,13 +8940,13 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
         const estCost = LLM.costOf({ prompt_tokens: estPrompt, completion_tokens: estCompletion }, cfg).toFixed(3);
         const conc = Math.max(1, Math.min(4, parseInt(cfg.concurrency, 10) || 4));
         const capTxt = cfg.capYuan > 0 ? `\n单次费用上限 ¥${cfg.capYuan}（实耗达到即自动暂停）` : '';
-        if (!confirmDialog(
+        if (!await confirmDialog(
           `将让 AI 解答 ${todo.length} 道缺答案的题\n` +
           `约 ${estBatches} 批 · ${conc} 路并发\n` +
           `预估消耗：输入 ~${estPrompt} tok + 输出 ~${estCompletion} tok\n` +
           `预估费用：约 ¥${estCost}（按 ¥${cfg.priceIn}/¥${cfg.priceOut} 每百万 tok 估算，实际以账单为准）${capTxt}\n\n` +
-          `解出的答案标「AI 解答·需核对」；「⏸ 暂停」立即中断当前请求，已解出的立即存库，之后再点按钮可续跑。\n\n` +
-          `确认开始？`)) { aiStatus.textContent = '已取消（未调用 API）'; return; }
+          `解出的答案标「AI 解答·需核对」；「⏸ 暂停」立即中断当前请求，已解出的立即存库，之后再点按钮可续跑。`,
+          { title: '开始 AI 解答？', confirmText: '开始' })) { aiStatus.textContent = '已取消（未调用 API）'; return; }
 
         stop = false;
         aborter = new AbortController();
@@ -10002,7 +10241,7 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
         editCard.querySelector('#edit-cancel').onclick = () => { editOpen = false; editCard.style.display = 'none'; };
         // 题目有错、找不到原文件时，直接在练习页把这道题删掉（进回收站）
         editCard.querySelector('#edit-del').onclick = async () => {
-          if (!confirmDialog(`删除第 ${q.no ?? '?'} 题？\n删除后进入回收站，可在「我的 → 回收站」恢复。`)) return;
+          if (!await confirmDialog(`第 ${q.no ?? '?'} 题会被删除。\n删除后进入回收站，可在「我的 → 回收站」恢复。`, { title: '删除这道题？', confirmText: '删除', danger: true })) return;
           try {
             const bank = await DB.bankGet(q.bankId);
             if (bank) await DB.recycleAdd(bank, [q]);
@@ -10719,7 +10958,7 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
     $view().querySelectorAll('[data-note-del]').forEach(btn => {
       btn.onclick = async e => {
         e.stopPropagation();
-        if (!confirmDialog('删除这条笔记？（题目不会受影响）')) return;
+        if (!await confirmDialog('这条笔记会被删除，题目本身不受影响。', { title: '删除笔记？', confirmText: '删除', danger: true })) return;
         await noteSave(btn.dataset.noteDel, '');
         toast('笔记已删除');
         render();
@@ -10798,7 +11037,7 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
     await DB.metaSet('quizHistory', arr);
   }
   async function historyClear() {
-    if (!confirmDialog('清空全部练习记录？（不影响题库、错题本与收藏）')) return;
+    if (!await confirmDialog('全部练习记录会被清空，题库、错题本与收藏不受影响。', { title: '清空练习记录？', confirmText: '清空', danger: true })) return;
     await DB.metaSet('quizHistory', []);
     toast('已清空练习记录');
     render();
@@ -11132,32 +11371,42 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
     const qTotal = banks.reduce((n, b) => n + (b.count || 0), 0);
     const nNotes = await noteCount();
     $view().innerHTML = `
-      <div class="card me-hero">
-        <div class="me-avatar">刷</div>
-        <div class="me-hero-copy"><div class="me-name">刷题宝</div><div class="muted small">${banks.length} 个题库 · ${qTotal} 道题</div></div>
-        <span class="me-version">v${VERSION}</span>
-      </div>
+      <section class="me-hero">
+        <div class="me-hero-top">
+          <div class="me-avatar">刷</div>
+          <div class="me-hero-copy">
+            <div class="me-name">刷题宝</div>
+            <div class="me-sub">本地离线 · 数据只存本机</div>
+          </div>
+          <span class="me-version">v${VERSION}</span>
+        </div>
+        <div class="me-stats">
+          <div class="me-stat"><b>${banks.length}</b><span>题库</span></div>
+          <div class="me-stat"><b>${qTotal}</b><span>题目</span></div>
+          <div class="me-stat"><b>${nNotes}</b><span>笔记</span></div>
+        </div>
+      </section>
       <div class="me-section-title">偏好与数据</div>
       <div class="card me-list">
         <button class="me-entry" onclick="App.navigate('#/settings')">
-          <span class="me-ico" style="background:var(--primary)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1l2-1.5-2-3.4-2.3 1a8 8 0 0 0-1.7-1L14.5 3h-5L9 6a8 8 0 0 0-1.7 1L5 6.1 3 9.5 5 11a7 7 0 0 0 0 2l-2 1.5 2 3.4 2.3-1a8 8 0 0 0 1.7 1l.5 3.1h5l.4-3.1a8 8 0 0 0 1.7-1l2.3 1 2-3.4-2-1.5a7 7 0 0 0 .1-1z"/></svg></span>
+          <span class="me-ico c-primary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1l2-1.5-2-3.4-2.3 1a8 8 0 0 0-1.7-1L14.5 3h-5L9 6a8 8 0 0 0-1.7 1L5 6.1 3 9.5 5 11a7 7 0 0 0 0 2l-2 1.5 2 3.4 2.3-1a8 8 0 0 0 1.7 1l.5 3.1h5l.4-3.1a8 8 0 0 0 1.7-1l2.3 1 2-3.4-2-1.5a7 7 0 0 0 .1-1z"/></svg></span>
           <span class="me-label">设置<small>作答、外观、智能工具与备份</small></span>
-          <span class="me-chev">›</span>
+          <span class="me-chev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></span>
         </button>
         <button class="me-entry" onclick="App.navigate('#/notes')">
-          <span class="me-ico" style="background:#d97706"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M8 7h8M8 11h6"/></svg></span>
+          <span class="me-ico c-amber"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M8 7h8M8 11h6"/></svg></span>
           <span class="me-label">我的笔记<small>${nNotes ? nNotes + ' 条笔记' : '给题目写感悟'}</small></span>
-          <span class="me-chev">›</span>
+          <span class="me-chev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></span>
         </button>
         <button class="me-entry" onclick="App.navigate('#/recycle')">
-          <span class="me-ico" style="background:#8a93a8"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 15H6L5 6M10 11v5M14 11v5"/></svg></span>
+          <span class="me-ico c-slate"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 15H6L5 6M10 11v5M14 11v5"/></svg></span>
           <span class="me-label">回收站<small>恢复误删的题库或题目</small></span>
-          <span class="me-chev">›</span>
+          <span class="me-chev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></span>
         </button>
         <button class="me-entry" id="check-update">
-          <span class="me-ico" style="background:#3d8f5f"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.34 5.66M20 4v7h-7"/></svg></span>
+          <span class="me-ico c-green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.34 5.66M20 4v7h-7"/></svg></span>
           <span class="me-label">检查更新<small>查看新版本与更新内容</small></span>
-          <span class="me-chev">›</span>
+          <span class="me-chev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></span>
         </button>
       </div>
       <div class="me-footnote">题库与作答数据只保存在本机，建议定期导出备份。</div>`;
@@ -11419,7 +11668,7 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
   }
 
   async function clearRecords() {
-    if (!confirmDialog('清空全部答题记录和错题本？题目不受影响。')) return;
+    if (!await confirmDialog('全部答题记录和错题本会被清空，题目本身不受影响。', { title: '清空答题记录？', confirmText: '清空', danger: true })) return;
     await DB.clearRecords();
     await DB.metaSet('quizHistory', []);
     abilityCache = null;   // 清空记录后不要再拿旧的估分缓存（否则统计页会显示没数据时的假估分）
@@ -12169,7 +12418,7 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
       mask.querySelector('#qe-cancel').onclick = () => mask.remove();
       // 题目有错又找不到原文件时，直接在改题弹层里删掉（进回收站，不彻底删）
       mask.querySelector('#qe-del').onclick = async () => {
-        if (!confirmDialog(`删除第 ${q.no ?? '?'} 题？\n删除后进入回收站，可在「我的 → 回收站」恢复。`)) return;
+        if (!await confirmDialog(`第 ${q.no ?? '?'} 题会被删除。\n删除后进入回收站，可在「我的 → 回收站」恢复。`, { title: '删除这道题？', confirmText: '删除', danger: true })) return;
         const bank = await DB.bankGet(q.bankId);
         try {
           if (bank) await DB.recycleAdd(bank, [q]);

@@ -1,6 +1,6 @@
 /* ========== 主应用：hash 路由 + 页面渲染 ========== */
 const App = (() => {
-  const VERSION = '1.11.0'; // 与 apk-src/app/build.gradle 的 versionName 保持一致（build-single.mjs 会按 tag 覆盖）
+  const VERSION = '1.12.0'; // 与 apk-src/app/build.gradle 的 versionName 保持一致（build-single.mjs 会按 tag 覆盖）
   let session = null; // 当前答题会话
 
   const $view = () => document.getElementById('view');
@@ -231,7 +231,80 @@ const App = (() => {
     el._t = setTimeout(() => el.classList.remove('show'), ms);
   }
 
-  function confirmDialog(msg) { return window.confirm(msg); }
+  /* ================= 自定义弹窗（v1.12.0：替换原生 confirm / prompt） =================
+     原生 window.confirm 在 WebView 里会顶出「网址为 file:// 的网页显示：」这种系统白框，
+     标题栏、圆角、深色模式全都不跟界面走，点起来很突兀。这里统一换成主题化的居中模态框：
+       confirmDialog(msg, opts)        -> Promise<boolean>
+       promptDialog(title, initial)    -> Promise<string | null>
+     行为与原生保持一致：Esc / 点遮罩 = 取消，Enter = 确定；打开期间锁住页面滚动。 */
+  function uiDialog(o) {
+    return new Promise(resolve => {
+      const hasInput = o.input !== undefined && o.input !== null;
+      const mask = document.createElement('div');
+      mask.className = 'dlg-mask';
+      mask.innerHTML = `
+        <div class="dlg" role="dialog" aria-modal="true">
+          ${o.title ? '<div class="dlg-title"></div>' : ''}
+          <div class="dlg-msg"></div>
+          ${hasInput ? '<input class="dlg-input" type="text" autocomplete="off">' : ''}
+          <div class="dlg-actions">
+            <button type="button" class="dlg-btn" data-a="cancel"></button>
+            <button type="button" class="dlg-btn ${o.danger ? 'danger' : 'primary'}" data-a="ok"></button>
+          </div>
+        </div>`;
+      /* 文本一律走 textContent：题库名、题干里常有 < > &，不能当 HTML 解析 */
+      const titleEl = mask.querySelector('.dlg-title');
+      if (titleEl) titleEl.textContent = o.title;
+      const msgEl = mask.querySelector('.dlg-msg');
+      const msgText = String(o.message == null ? '' : o.message);
+      msgText.split('\n').forEach((line, i) => {
+        if (i) msgEl.appendChild(document.createElement('br'));
+        msgEl.appendChild(document.createTextNode(line));
+      });
+      /* 长说明（费用预估、回收站提示）左对齐更好读，短句居中 */
+      if (msgText.length > 36 || msgText.split('\n').length > 2) msgEl.classList.add('long');
+      if (!o.message) msgEl.style.display = 'none';
+      const inputEl = mask.querySelector('.dlg-input');
+      if (inputEl) {
+        inputEl.value = o.input;
+        if (o.placeholder) inputEl.placeholder = o.placeholder;
+        if (o.maxlength) inputEl.maxLength = o.maxlength;
+      }
+      mask.querySelector('[data-a="cancel"]').textContent = o.cancelText || '取消';
+      mask.querySelector('[data-a="ok"]').textContent = o.confirmText || '确定';
+
+      let done = false;
+      const close = (val) => {
+        if (done) return;
+        done = true;
+        document.removeEventListener('keydown', onKey, true);
+        mask.classList.add('out');
+        setTimeout(() => mask.remove(), 160);
+        resolve(val);
+      };
+      const ok = () => close(hasInput ? inputEl.value : true);
+      const cancel = () => close(hasInput ? null : false);
+      function onKey(e) {
+        if (e.key === 'Escape') { e.preventDefault(); cancel(); }
+        else if (e.key === 'Enter') { e.preventDefault(); ok(); }
+      }
+      mask.querySelector('[data-a="ok"]').onclick = ok;
+      mask.querySelector('[data-a="cancel"]').onclick = cancel;
+      mask.onclick = e => { if (e.target === mask) cancel(); };
+      document.addEventListener('keydown', onKey, true);
+      document.body.appendChild(mask);
+      /* 输入框直接聚焦（改名场景要打字）；确认类弹窗不抢焦点，避免手机上键盘乱弹 */
+      if (inputEl) { try { inputEl.focus(); inputEl.select(); } catch (e) { /* 忽略 */ } }
+    });
+  }
+
+  async function confirmDialog(msg, opts = {}) {
+    return uiDialog({ title: '提示', message: msg, confirmText: '确定', cancelText: '取消', ...opts });
+  }
+
+  async function promptDialog(title, initial = '', opts = {}) {
+    return uiDialog({ title, message: opts.message || '', input: initial, placeholder: opts.placeholder, maxlength: opts.maxlength, confirmText: opts.confirmText || '确定', cancelText: '取消' });
+  }
 
   /* v1.8.16 兜底：旧进度被新练习顶掉前，自动存一条「练习（未完成）」进练习记录，永不真丢 */
   async function archivePartialSession(data) {
@@ -271,7 +344,7 @@ const App = (() => {
     const answered = (data.answered || []).length + (data.examAnswers || []).length;
     if (!answered) return true;
     if (answered < data.ids.length) {
-      const go = confirmDialog(`上次有没做完的练习（已答 ${answered}/${data.ids.length} 题）。\n开始新练习会丢掉这份进度，确定继续？`);
+      const go = await confirmDialog(`上次有没做完的练习（已答 ${answered}/${data.ids.length} 题）。\n开始新练习会丢掉这份进度，确定继续？`, { title: '放弃上次进度？', confirmText: '继续开新练习' });
       if (!go) return false;
     }
     try { await archivePartialSession(data); } catch (e) { /* 静默 */ }
@@ -299,7 +372,7 @@ const App = (() => {
   function setInlineLock(on) { sheetLock.inline = !!on; applyPageLock(); }
   function setupSheetScrollLock() {
     const sync = () => {
-      sheetLock.mask = !!document.querySelector('.sheet-mask');
+      sheetLock.mask = !!document.querySelector('.sheet-mask, .dlg-mask');
       applyPageLock();
     };
     try { new MutationObserver(sync).observe(document.body, { childList: true }); } catch (e) { /* 老内核忽略 */ }
@@ -539,9 +612,17 @@ const App = (() => {
     if (!session.inExam) return navigate('#/quiz-result');
     if (!auto) {
       const left = session.total - session.progress.done;
-      const msg = left ? `确定交卷？还有 ${left} 题未作答（未答按错计）。` : '确定交卷？已全部作答。';
-      if (!confirmDialog(msg)) return;
+      const msg = left ? `还有 ${left} 题未作答（未答按错计）。` : '已全部作答。';
+      confirmDialog(msg, { title: '确定交卷？', confirmText: '交卷' }).then(ok => { if (ok) doSubmitExam(false); });
+      return;
     }
+    doSubmitExam(true);
+  }
+
+  function doSubmitExam(auto) {
+    /* 确认框开着的时候倒计时可能刚好到点自动交卷，再点「交卷」不能判第二次 */
+    if (!session || session._examSubmitted) return;
+    session._examSubmitted = true;
     clearExamTimer();
     const r = session.grade();
     DB.metaSet('lastSession', null);
@@ -556,13 +637,17 @@ const App = (() => {
     const p = session.progress;
     const left = session.total - p.done;
     const msg = left
-      ? `确定提交本次题库？已答 ${p.done} 题，还有 ${left} 题未作答（未答不计入统计）。`
-      : `确定提交本次题库？已全部作答（${p.done} 题）。`;
-    if (!confirmDialog(msg)) return;
+      ? `已答 ${p.done} 题，还有 ${left} 题未作答（未答不计入统计）。`
+      : `已全部作答（${p.done} 题）。`;
+    confirmDialog(msg, { title: '确定提交本次题库？', confirmText: '提交' }).then(ok => { if (ok) doSubmitSession(); });
+  }
+
+  function doSubmitSession() {
+    if (!session || session._submitted) return;
     clearExamTimer();
     session._submitted = true; // 防止提交后返回答题页继续作答
     DB.metaSet('lastSession', null);
-    toast(`已提交 · 已答 ${p.done} 题`);
+    toast(`已提交 · 已答 ${session.progress.done} 题`);
     navigate('#/quiz-result');
   }
 
@@ -588,42 +673,44 @@ const App = (() => {
     const secTotal = banks.reduce((s, b) => s + (b.sections || []).length, 0);
 
     $view().innerHTML = `
-      <div class="ov-card">
-        <div class="ov-main">
-          <div class="ov-num">${total}<span>题</span></div>
-          <div class="ov-meta">${banks.length} 个题库${secTotal ? ` · ${secTotal} 章` : ''}</div>
+      <section class="hm-hero">
+        <div class="hm-hero-main">
+          <div class="hm-hero-label">题目总量</div>
+          <div class="hm-hero-num">${total}<span>题</span></div>
+          <div class="hm-hero-meta">${banks.length} 个题库${secTotal ? ` · ${secTotal} 章` : ''}</div>
         </div>
         ${last ? `
-        <div class="ov-act">
-          <div class="ov-last">上次 ${Math.min(last.index + 1, last.ids.length)}/${last.ids.length} 题<a onclick="App.clearProgress()">重来</a></div>
-          <button class="ov-btn" onclick="App.resumeLast()">继续</button>
+        <div class="hm-resume">
+          <div class="hm-resume-info">上次做到 <b>${Math.min(last.index + 1, last.ids.length)}/${last.ids.length}</b> 题</div>
+          <button class="hm-resume-link" onclick="App.clearProgress()">重来</button>
+          <button class="hm-resume-btn" onclick="App.resumeLast()">继续</button>
         </div>` : ''}
-      </div>
+      </section>
       <div id="daily-slot"></div>
-      <div class="quick-grid">
+      <div class="quick-card">
         <button class="quick-tile" onclick="App.navigate('#/star')">
-          <span class="quick-ico" style="background:rgba(245,158,11,.16);color:#d97706">
+          <span class="quick-ico" style="--c:#d97706">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/></svg>
           </span>
-          <span>收藏夹</span>
+          <span class="quick-label">收藏夹</span>
         </button>
         <button class="quick-tile" onclick="App.navigate('#/canon')">
-          <span class="quick-ico" style="background:rgba(139,92,246,.14);color:#7c3aed">
+          <span class="quick-ico" style="--c:#7c3aed">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M9 11h6"/><path d="M9 15h4"/></svg>
           </span>
-          <span>粘贴导入</span>
+          <span class="quick-label">粘贴导入</span>
         </button>
         <button class="quick-tile" onclick="App.navigate('#/search')">
-          <span class="quick-ico" style="background:rgba(16,163,127,.14);color:#0e9f6e">
+          <span class="quick-ico" style="--c:#0e9f6e">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
           </span>
-          <span>搜题</span>
+          <span class="quick-label">搜题</span>
         </button>
         <button class="quick-tile" onclick="App.wrongRedo()">
-          <span class="quick-ico" style="background:rgba(239,68,68,.14);color:#e05656">
+          <span class="quick-ico" style="--c:#e05656">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 8v4l3 2"/></svg>
           </span>
-          <span>错题重做</span>
+          <span class="quick-label">错题重做</span>
         </button>
       </div>
       <div class="bank-section-head"><b>题库列表</b><span>${banks.length} 个题库</span></div>
@@ -654,17 +741,31 @@ const App = (() => {
       return arr.slice().sort((a, b) => (a.frozen ? 1 : 0) - (b.frozen ? 1 : 0));
     }
 
+    /* 题库头像：取名字首字 + 按名字哈希固定配色（同一个库每次进来颜色一样） */
+    function avaOf(name) {
+      const s = String(name == null ? '' : name).trim();
+      let h = 0;
+      for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+      return { ch: (s[0] || '题').toUpperCase(), c: h % 6 };
+    }
+
     function cardHtml(b) {
       const na = info[b.id]?.noAns || 0;
       const secs = (b.sections || []).length;
+      const ava = avaOf(b.name);
       return `
         <div class="bank-card${b.frozen ? ' frozen' : ''}" data-bid="${b.id}">
           <div class="bank-main" onclick="App.startBank('${b.id}')">
-            <div class="bank-name">${escapeHtml(b.name)}${b.frozen ? '<span class="bank-tag">冻结</span>' : ''}</div>
-            <div class="bank-meta">${b.count || 0} 题${secs ? ` · ${secs} 章` : ''} · ${new Date(b.createdAt).toLocaleDateString()}${na ? ` · <b style="color:var(--bad)">${na} 题缺答案</b>` : ''}</div>
+            <span class="bank-ava c${ava.c}">${escapeHtml(ava.ch)}</span>
+            <div class="bank-txt">
+              <div class="bank-name">${escapeHtml(b.name)}${b.frozen ? '<span class="bank-tag">冻结</span>' : ''}</div>
+              <div class="bank-meta">${b.count || 0} 题${secs ? ` · ${secs} 章` : ''} · ${new Date(b.createdAt).toLocaleDateString()}${na ? ` · <b class="na-badge">${na} 题缺答案</b>` : ''}</div>
+            </div>
           </div>
           ${b.count ? `<button class="bank-go" onclick="event.stopPropagation();App.navigate('#/bank/${b.id}')">选题</button>` : ''}
-          <button class="bank-menu" aria-label="题库操作" onclick="event.stopPropagation();App.bankMenu('${b.id}')">⋯</button>
+          <button class="bank-menu" aria-label="题库操作" onclick="event.stopPropagation();App.bankMenu('${b.id}')">
+            <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
+          </button>
         </div>`;
     }
 
@@ -673,8 +774,10 @@ const App = (() => {
       const show = expanded ? arr : arr.slice(0, LIMIT);
       listEl.innerHTML = arr.length
         ? show.map(cardHtml).join('') + (arr.length > LIMIT && !expanded
-          ? `<div class="muted small center">已显示 ${show.length} / ${arr.length} 个题库</div>` : '')
-        : `<div class="empty" style="padding:30px 0">没有匹配的题库<br><span class="muted small">清空搜索框可看全部</span></div>`;
+          ? `<div class="muted small center" style="margin-top:10px">已显示 ${show.length} / ${arr.length} 个题库</div>` : '')
+        : (banks.length
+          ? `<div class="empty" style="padding:30px 0">没有匹配的题库<br><span class="muted small">清空搜索框可看全部</span></div>`
+          : `<div class="empty" style="padding:34px 0">还没有题库<br><span class="muted small">用上面的「粘贴导入」把题目导进来</span></div>`);
       if (!moreBtn) return;
       if (arr.length > LIMIT) {
         moreBtn.style.display = '';
@@ -696,7 +799,7 @@ const App = (() => {
     /* ---- 首帧之后再补这两块（都要扫全部题目，放前面会让首页白一下） ---- */
     setTimeout(async () => {
       const view0 = $view();
-      const alive = () => view0 && view0.isConnected && !!view0.querySelector('.ov-card');
+      const alive = () => view0 && view0.isConnected && !!view0.querySelector('.hm-hero');
       if (!alive()) return;
       try {
         for (const b of banks) {
@@ -713,8 +816,7 @@ const App = (() => {
           if (metaEl && !metaEl.querySelector('.na-badge')) {
             const tag = document.createElement('b');
             tag.className = 'na-badge';
-            tag.style.color = 'var(--bad)';
-            tag.textContent = ` · ${na} 题缺答案`;
+            tag.textContent = `${na} 题缺答案`;
             metaEl.appendChild(tag);
           }
         }
@@ -728,8 +830,11 @@ const App = (() => {
         if (!slot) return;
         slot.innerHTML = `
       <div class="daily-card" onclick="App.navigate('#/daily')">
+        <span class="daily-ico">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="16" rx="3"/><path d="M8 2.5v4M16 2.5v4M3.5 9.5h17"/><path d="M8.5 14l2.2 2.2 4.3-4.4"/></svg>
+        </span>
         <div class="daily-body">
-          <div class="daily-top"><span>每日一练 · 按题库</span><span class="daily-streak">连续 ${st.days || 0} 天</span></div>
+          <div class="daily-top"><span class="daily-eyebrow">每日一练 · 按题库</span><span class="daily-streak">连续 ${st.days || 0} 天</span></div>
           <div class="daily-title">${d.pending ? '还有 ' + d.pending + ' 个题库没练' : '今天全部练完 ✓'}</div>
           <div class="daily-sub">${d.pending
             ? `每库 ${d.size} 题 · 已完成 ${d.done}/${d.total}`
@@ -757,7 +862,9 @@ const App = (() => {
 
   async function delBank(id) {
     const b = await DB.bankGet(id);
-    if (!confirmDialog(`删除题库「${b.name}」及其全部题目？`)) return;
+    if (!b) return toast('题库不存在');
+    const ok = await confirmDialog(`题库「${b.name}」及其全部 ${b.count || 0} 道题目都会被删除，删除后无法恢复。`, { title: '删除题库？', confirmText: '删除', danger: true });
+    if (!ok) return;
     await DB.bankDelete(id);
     render();
     toast('已删除');
@@ -766,7 +873,7 @@ const App = (() => {
   async function renameBank(id) {
     const b = await DB.bankGet(id);
     if (!b) return;
-    const name = prompt('修改题库名称：', b.name);
+    const name = await promptDialog('修改题库名称', b.name, { maxlength: 40, confirmText: '保存' });
     if (name === null) return;
     const n = name.trim().slice(0, 40);
     if (!n) return toast('名称不能为空');
@@ -1064,7 +1171,7 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
         importStatus.textContent = '⚠ 没有解析到任何题目，请对照「格式说明」检查（题目要有题干行，选择题要有 A./B. 选项行）';
         return;
       }
-      if (!confirmDialog(`导入 ${r.stats.total} 题到新题库？${r.stats.missing ? `\n其中 ${r.stats.missing} 题缺答案，导入后可在题库列表「补答案」。` : ''}`)) return;
+      if (!await confirmDialog(`共 ${r.stats.total} 题。${r.stats.missing ? `\n其中 ${r.stats.missing} 题缺答案，导入后可在题库列表「补答案」。` : ''}`, { title: '导入到新题库？', confirmText: '导入' })) return;
       const name = (document.getElementById('canon-name').value.trim()
         || `范式导入 ${new Date().toLocaleDateString()}`).slice(0, 40);
       const bank = {
@@ -2169,7 +2276,7 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
     document.getElementById('del-sel').onclick = async () => {
       if (!sel.size) return toast('请先勾选要删除的题');
       const del = qs.filter(q => sel.has(q.id));
-      if (!confirmDialog(`删除选中 ${del.length} 题？\n删除后进入回收站，可在回收站恢复或彻底删除。`)) return;
+      if (!await confirmDialog(`将删除选中的 ${del.length} 题。\n删除后进入回收站，可在回收站恢复或彻底删除。`, { title: '删除选中题目？', confirmText: '删除', danger: true })) return;
       await DB.recycleAdd(bank, del);
       for (const q of del) await DB.questionDelete(q.id);
       await DB.bankUpdateCount(bankId);
@@ -2220,14 +2327,14 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
     });
     $view().querySelectorAll('[data-purge]').forEach(b => {
       b.onclick = async () => {
-        if (!confirmDialog('彻底删除这道题？删除后不可恢复！')) return;
+        if (!await confirmDialog('这道题会从回收站里彻底删除，之后无法恢复。', { title: '彻底删除这道题？', confirmText: '彻底删除', danger: true })) return;
         await DB.recycleRemove(b.dataset.purge);
         toast('已彻底删除');
         render();
       };
     });
     document.getElementById('clear-bin').onclick = async () => {
-      if (!confirmDialog(`彻底删除回收站全部 ${bin.length} 题？删除后不可恢复！`)) return;
+      if (!await confirmDialog(`回收站里的全部 ${bin.length} 题都会被彻底删除，之后无法恢复。`, { title: '清空回收站？', confirmText: '全部彻底删除', danger: true })) return;
       await DB.recycleClear();
       toast('回收站已清空');
       render();
@@ -2385,13 +2492,13 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
         const estCost = LLM.costOf({ prompt_tokens: estPrompt, completion_tokens: estCompletion }, cfg).toFixed(3);
         const conc = Math.max(1, Math.min(4, parseInt(cfg.concurrency, 10) || 4));
         const capTxt = cfg.capYuan > 0 ? `\n单次费用上限 ¥${cfg.capYuan}（实耗达到即自动暂停）` : '';
-        if (!confirmDialog(
+        if (!await confirmDialog(
           `将让 AI 解答 ${todo.length} 道缺答案的题\n` +
           `约 ${estBatches} 批 · ${conc} 路并发\n` +
           `预估消耗：输入 ~${estPrompt} tok + 输出 ~${estCompletion} tok\n` +
           `预估费用：约 ¥${estCost}（按 ¥${cfg.priceIn}/¥${cfg.priceOut} 每百万 tok 估算，实际以账单为准）${capTxt}\n\n` +
-          `解出的答案标「AI 解答·需核对」；「⏸ 暂停」立即中断当前请求，已解出的立即存库，之后再点按钮可续跑。\n\n` +
-          `确认开始？`)) { aiStatus.textContent = '已取消（未调用 API）'; return; }
+          `解出的答案标「AI 解答·需核对」；「⏸ 暂停」立即中断当前请求，已解出的立即存库，之后再点按钮可续跑。`,
+          { title: '开始 AI 解答？', confirmText: '开始' })) { aiStatus.textContent = '已取消（未调用 API）'; return; }
 
         stop = false;
         aborter = new AbortController();
@@ -3686,7 +3793,7 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
         editCard.querySelector('#edit-cancel').onclick = () => { editOpen = false; editCard.style.display = 'none'; };
         // 题目有错、找不到原文件时，直接在练习页把这道题删掉（进回收站）
         editCard.querySelector('#edit-del').onclick = async () => {
-          if (!confirmDialog(`删除第 ${q.no ?? '?'} 题？\n删除后进入回收站，可在「我的 → 回收站」恢复。`)) return;
+          if (!await confirmDialog(`第 ${q.no ?? '?'} 题会被删除。\n删除后进入回收站，可在「我的 → 回收站」恢复。`, { title: '删除这道题？', confirmText: '删除', danger: true })) return;
           try {
             const bank = await DB.bankGet(q.bankId);
             if (bank) await DB.recycleAdd(bank, [q]);
@@ -4403,7 +4510,7 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
     $view().querySelectorAll('[data-note-del]').forEach(btn => {
       btn.onclick = async e => {
         e.stopPropagation();
-        if (!confirmDialog('删除这条笔记？（题目不会受影响）')) return;
+        if (!await confirmDialog('这条笔记会被删除，题目本身不受影响。', { title: '删除笔记？', confirmText: '删除', danger: true })) return;
         await noteSave(btn.dataset.noteDel, '');
         toast('笔记已删除');
         render();
@@ -4482,7 +4589,7 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
     await DB.metaSet('quizHistory', arr);
   }
   async function historyClear() {
-    if (!confirmDialog('清空全部练习记录？（不影响题库、错题本与收藏）')) return;
+    if (!await confirmDialog('全部练习记录会被清空，题库、错题本与收藏不受影响。', { title: '清空练习记录？', confirmText: '清空', danger: true })) return;
     await DB.metaSet('quizHistory', []);
     toast('已清空练习记录');
     render();
@@ -4816,32 +4923,42 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
     const qTotal = banks.reduce((n, b) => n + (b.count || 0), 0);
     const nNotes = await noteCount();
     $view().innerHTML = `
-      <div class="card me-hero">
-        <div class="me-avatar">刷</div>
-        <div class="me-hero-copy"><div class="me-name">刷题宝</div><div class="muted small">${banks.length} 个题库 · ${qTotal} 道题</div></div>
-        <span class="me-version">v${VERSION}</span>
-      </div>
+      <section class="me-hero">
+        <div class="me-hero-top">
+          <div class="me-avatar">刷</div>
+          <div class="me-hero-copy">
+            <div class="me-name">刷题宝</div>
+            <div class="me-sub">本地离线 · 数据只存本机</div>
+          </div>
+          <span class="me-version">v${VERSION}</span>
+        </div>
+        <div class="me-stats">
+          <div class="me-stat"><b>${banks.length}</b><span>题库</span></div>
+          <div class="me-stat"><b>${qTotal}</b><span>题目</span></div>
+          <div class="me-stat"><b>${nNotes}</b><span>笔记</span></div>
+        </div>
+      </section>
       <div class="me-section-title">偏好与数据</div>
       <div class="card me-list">
         <button class="me-entry" onclick="App.navigate('#/settings')">
-          <span class="me-ico" style="background:var(--primary)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1l2-1.5-2-3.4-2.3 1a8 8 0 0 0-1.7-1L14.5 3h-5L9 6a8 8 0 0 0-1.7 1L5 6.1 3 9.5 5 11a7 7 0 0 0 0 2l-2 1.5 2 3.4 2.3-1a8 8 0 0 0 1.7 1l.5 3.1h5l.4-3.1a8 8 0 0 0 1.7-1l2.3 1 2-3.4-2-1.5a7 7 0 0 0 .1-1z"/></svg></span>
+          <span class="me-ico c-primary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1l2-1.5-2-3.4-2.3 1a8 8 0 0 0-1.7-1L14.5 3h-5L9 6a8 8 0 0 0-1.7 1L5 6.1 3 9.5 5 11a7 7 0 0 0 0 2l-2 1.5 2 3.4 2.3-1a8 8 0 0 0 1.7 1l.5 3.1h5l.4-3.1a8 8 0 0 0 1.7-1l2.3 1 2-3.4-2-1.5a7 7 0 0 0 .1-1z"/></svg></span>
           <span class="me-label">设置<small>作答、外观、智能工具与备份</small></span>
-          <span class="me-chev">›</span>
+          <span class="me-chev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></span>
         </button>
         <button class="me-entry" onclick="App.navigate('#/notes')">
-          <span class="me-ico" style="background:#d97706"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M8 7h8M8 11h6"/></svg></span>
+          <span class="me-ico c-amber"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M8 7h8M8 11h6"/></svg></span>
           <span class="me-label">我的笔记<small>${nNotes ? nNotes + ' 条笔记' : '给题目写感悟'}</small></span>
-          <span class="me-chev">›</span>
+          <span class="me-chev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></span>
         </button>
         <button class="me-entry" onclick="App.navigate('#/recycle')">
-          <span class="me-ico" style="background:#8a93a8"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 15H6L5 6M10 11v5M14 11v5"/></svg></span>
+          <span class="me-ico c-slate"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 15H6L5 6M10 11v5M14 11v5"/></svg></span>
           <span class="me-label">回收站<small>恢复误删的题库或题目</small></span>
-          <span class="me-chev">›</span>
+          <span class="me-chev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></span>
         </button>
         <button class="me-entry" id="check-update">
-          <span class="me-ico" style="background:#3d8f5f"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.34 5.66M20 4v7h-7"/></svg></span>
+          <span class="me-ico c-green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.34 5.66M20 4v7h-7"/></svg></span>
           <span class="me-label">检查更新<small>查看新版本与更新内容</small></span>
-          <span class="me-chev">›</span>
+          <span class="me-chev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></span>
         </button>
       </div>
       <div class="me-footnote">题库与作答数据只保存在本机，建议定期导出备份。</div>`;
@@ -5103,7 +5220,7 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
   }
 
   async function clearRecords() {
-    if (!confirmDialog('清空全部答题记录和错题本？题目不受影响。')) return;
+    if (!await confirmDialog('全部答题记录和错题本会被清空，题目本身不受影响。', { title: '清空答题记录？', confirmText: '清空', danger: true })) return;
     await DB.clearRecords();
     await DB.metaSet('quizHistory', []);
     abilityCache = null;   // 清空记录后不要再拿旧的估分缓存（否则统计页会显示没数据时的假估分）
@@ -5853,7 +5970,7 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
       mask.querySelector('#qe-cancel').onclick = () => mask.remove();
       // 题目有错又找不到原文件时，直接在改题弹层里删掉（进回收站，不彻底删）
       mask.querySelector('#qe-del').onclick = async () => {
-        if (!confirmDialog(`删除第 ${q.no ?? '?'} 题？\n删除后进入回收站，可在「我的 → 回收站」恢复。`)) return;
+        if (!await confirmDialog(`第 ${q.no ?? '?'} 题会被删除。\n删除后进入回收站，可在「我的 → 回收站」恢复。`, { title: '删除这道题？', confirmText: '删除', danger: true })) return;
         const bank = await DB.bankGet(q.bankId);
         try {
           if (bank) await DB.recycleAdd(bank, [q]);

@@ -215,86 +215,139 @@ body {
 }
 .sec-toggle:active { transform: scale(.92); }
 
-/* ---------- 首页 ---------- */
-/* 概览条：总题量 + 上次练习（合并成一行，把高度让给题库列表） */
-.ov-card {
-  display: flex; align-items: center; gap: 12px;
-  background: linear-gradient(180deg, var(--card) 0%, var(--surface-2) 100%);
-  border: 1px solid var(--glass-line);
-  border-radius: var(--radius);
-  padding: 12px 14px; margin-bottom: 12px;
-  box-shadow: var(--shadow-soft);
+/* ---------- 首页（v1.12.0 重做） ----------
+   一个视觉重点：顶部英雄卡（总题量 + 断点续做）。
+   每日一练 / 快捷入口 / 题库列表都退成轻量卡片，避免满屏蓝块和重复浮卡。 */
+.hm-hero {
+  position: relative; overflow: hidden;
+  padding: 18px 18px 16px; margin-bottom: 12px;
+  border-radius: 20px; color: #fff;
+  background: var(--hero-grad);
+  box-shadow: 0 14px 30px -14px var(--primary-glow);
 }
-.ov-main { min-width: 0; }
-.ov-num {
-  font-size: 25px; font-weight: 800; line-height: 1.15;
-  letter-spacing: .3px; color: var(--text);
+.hm-hero::after {
+  content: ''; position: absolute; top: -52px; right: -38px;
+  width: 156px; height: 156px; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle, rgba(255, 255, 255, .26) 0%, rgba(255, 255, 255, 0) 68%);
 }
-.ov-num span { font-size: 12px; font-weight: 600; opacity: .55; margin-left: 2px; letter-spacing: 0; }
-.ov-meta { font-size: 11.5px; color: var(--muted); margin-top: 1px; }
-.ov-act { margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; flex: 0 0 auto; }
-.ov-last { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
-.ov-last a { color: var(--primary); margin-left: 8px; font-weight: 600; }
-.ov-btn {
-  border: 0; border-radius: 999px; padding: 7px 20px; cursor: pointer;
-  font-family: inherit; font-size: 13px; font-weight: 700; color: #fff;
-  background: var(--grad-primary); box-shadow: 0 3px 10px var(--primary-glow);
-  transition: transform .12s ease;
+.hm-hero-label { font-size: 12px; font-weight: 600; letter-spacing: .6px; color: rgba(255, 255, 255, .82); }
+.hm-hero-num {
+  font-size: 34px; font-weight: 800; line-height: 1.15; letter-spacing: .5px;
+  font-variant-numeric: tabular-nums;
 }
-.ov-btn:active { transform: scale(.95); }
+.hm-hero-num span { font-size: 13px; font-weight: 600; margin-left: 3px; opacity: .82; }
+.hm-hero-meta { font-size: 12.5px; color: rgba(255, 255, 255, .86); margin-top: 2px; }
+/* 断点续做：半透明玻璃条 + 白色主按钮 */
+.hm-resume {
+  position: relative; z-index: 1;
+  display: flex; align-items: center; gap: 10px;
+  margin-top: 14px; padding: 8px 8px 8px 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, .16); border: 1px solid rgba(255, 255, 255, .22);
+  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+}
+.hm-resume-info {
+  flex: 1; min-width: 0; font-size: 12.5px; color: rgba(255, 255, 255, .92);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.hm-resume-info b { font-weight: 800; font-variant-numeric: tabular-nums; }
+.hm-resume-link {
+  flex: 0 0 auto; border: 0; background: none; cursor: pointer; font-family: inherit;
+  font-size: 12.5px; font-weight: 600; color: rgba(255, 255, 255, .9); padding: 6px 4px;
+}
+.hm-resume-btn {
+  flex: 0 0 auto; border: 0; border-radius: 999px; padding: 8px 20px; cursor: pointer;
+  font-family: inherit; font-size: 13.5px; font-weight: 700;
+  background: #fff; color: var(--primary-dark);
+  box-shadow: 0 4px 12px rgba(10, 24, 70, .18);
+  transition: transform .1s ease;
+}
+.hm-resume-btn:active { transform: scale(.95); }
 
-/* 首页快捷磁贴：横排四宫格 + SVG 图标（紧凑，少占高度） */
-.quick-grid {
-  display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px;
+/* 快捷入口：一张卡里横排四个，图标用各自色系的淡底 */
+.quick-card {
+  display: grid; grid-template-columns: repeat(4, 1fr);
+  background: var(--card); border: 1px solid var(--line);
+  border-radius: 18px; padding: 12px 6px; margin-bottom: 14px;
+  box-shadow: var(--shadow-card);
 }
 .quick-tile {
-  display: flex; flex-direction: column; align-items: center; gap: 6px;
-  padding: 10px 2px 9px; border: none; cursor: pointer; font-family: inherit;
-  background: var(--card); border: 1px solid var(--glass-line); border-radius: 14px;
-  font-size: 11.5px; font-weight: 600; color: var(--text, #1c2333);
-  box-shadow: 0 2px 8px rgba(30, 50, 120, .06);
-  transition: transform .12s ease, box-shadow .15s ease;
+  display: flex; flex-direction: column; align-items: center; gap: 7px;
+  padding: 4px 2px; border: 0; background: none; cursor: pointer; font-family: inherit;
+  font-size: 12px; font-weight: 600; color: var(--text);
+  transition: transform .12s ease;
 }
-.quick-tile:active { transform: scale(.94); box-shadow: 0 1px 4px rgba(30, 50, 120, .08); }
+.quick-tile:active { transform: scale(.92); }
 .quick-ico {
-  width: 34px; height: 34px; border-radius: 11px; flex: 0 0 auto;
+  width: 44px; height: 44px; border-radius: 15px; flex: 0 0 auto;
   display: flex; align-items: center; justify-content: center;
+  color: var(--c, var(--primary));
+  background: color-mix(in srgb, var(--c, var(--primary)) 14%, transparent);
 }
-.quick-ico svg { width: 18px; height: 18px; display: block; }
+.quick-ico svg { width: 21px; height: 21px; display: block; }
+.quick-label { white-space: nowrap; }
 
-.bank-list { margin-top: 14px; }
+.bank-section-head {
+  display: flex; align-items: baseline; gap: 8px;
+  margin: 2px 4px 10px;
+}
+.bank-section-head b { font-size: 15px; font-weight: 700; }
+.bank-section-head span { font-size: 12px; color: var(--muted); }
+
+.bank-list { display: flex; flex-direction: column; gap: 10px; }
 .bank-card {
-  display: flex; align-items: center; background: var(--card);
-  border: 1px solid var(--glass-line);
-  border-radius: 14px; margin-bottom: 8px; overflow: hidden;
-  box-shadow: var(--shadow-soft);
-  transition: border-color .15s, box-shadow .15s;
+  display: flex; align-items: center; gap: 4px;
+  background: var(--card); border: 1px solid var(--line);
+  border-radius: 16px; padding: 10px 8px 10px 12px;
+  box-shadow: var(--shadow-card);
+  transition: border-color .15s;
 }
 .bank-card:active { border-color: var(--primary); }
-.bank-main { flex: 1; padding: 12px 4px 12px 14px; cursor: pointer; min-width: 0; }
-.bank-name { font-weight: 600; font-size: 15px; word-break: break-word; }
-.bank-meta { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+.bank-main {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px;
+  padding: 4px 0; cursor: pointer;
+}
+.bank-ava {
+  flex: 0 0 auto; width: 42px; height: 42px; border-radius: 13px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 17px; font-weight: 800;
+  color: var(--c, var(--primary));
+  background: color-mix(in srgb, var(--c, var(--primary)) 15%, transparent);
+}
+.bank-ava.c0 { --c: #1652f0; }
+.bank-ava.c1 { --c: #7c3aed; }
+.bank-ava.c2 { --c: #0e9f6e; }
+.bank-ava.c3 { --c: #d97706; }
+.bank-ava.c4 { --c: #e05656; }
+.bank-ava.c5 { --c: #0891b2; }
+.bank-txt { flex: 1; min-width: 0; }
+.bank-name { font-weight: 650; font-size: 15px; line-height: 1.4; word-break: break-word; }
+.bank-meta { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.na-badge {
+  display: inline-block; margin-left: 2px; padding: 0 6px; border-radius: 6px;
+  font-size: 11px; font-weight: 700; color: var(--bad); background: var(--bad-bg);
+}
 .bank-go {
   flex: 0 0 auto; border: 0; cursor: pointer; font-family: inherit;
-  font-size: 12.5px; font-weight: 600; color: var(--primary);
+  font-size: 12.5px; font-weight: 700; color: var(--primary);
   background: var(--surface-3); border-radius: 999px;
-  padding: 7px 13px; margin-right: 2px;
-  transition: transform .12s ease, background .15s;
+  padding: 7px 14px; transition: transform .12s ease, background .15s;
 }
 .bank-go:active { transform: scale(.95); background: var(--primary-soft); }
 .bank-menu {
-  flex: 0 0 auto; width: 36px; height: 36px; margin-right: 6px;
+  flex: 0 0 auto; width: 34px; height: 34px;
   display: flex; align-items: center; justify-content: center;
-  border: 0; border-radius: 50%; background: none; color: var(--muted);
-  font-size: 18px; line-height: 1; cursor: pointer;
+  border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer;
 }
+.bank-menu svg { width: 18px; height: 18px; display: block; }
 .bank-menu:active { background: var(--surface-2); }
 .bank-tag {
   display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 6px;
   font-size: 10px; font-weight: 600; vertical-align: 2px;
   color: var(--muted); background: var(--surface-2); border: 1px solid var(--line);
 }
-.bank-card.frozen { opacity: .55; }
+.bank-card.frozen { opacity: .62; }
+.bank-card.frozen .bank-ava { filter: grayscale(.7); }
 .bank-card.frozen .bank-name { font-weight: 500; }
 /* 选题页：已选信息 + 折叠/展开 同一行 */
 .pick-row { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
@@ -717,52 +770,14 @@ body {
   .stem { font-size: 15px; }
   .option { font-size: 14px; }
   .btn.big { font-size: 15px; }
-  .ov-num { font-size: 22px; }
+  .hm-hero-num { font-size: 29px; }
+  .quick-ico { width: 40px; height: 40px; border-radius: 13px; }
+  .bank-ava { width: 38px; height: 38px; border-radius: 12px; font-size: 16px; }
 }
 @media (min-width: 560px) {
   .stem { font-size: 17px; }
 }
 
-
-/* ---------- ⑤ 「我的」页（v1.7.2 主流化改版） ---------- */
-.me-hero {
-  display: flex; flex-direction: column; align-items: center; gap: 7px;
-  padding: 30px 16px 24px; text-align: center;
-  background: var(--hero-grad); border: none; color: #fff;
-}
-.me-hero .muted { color: rgba(255, 255, 255, .78); }
-.me-avatar {
-  width: 66px; height: 66px; border-radius: 22px;
-  display: flex; align-items: center; justify-content: center;
-  font-size: 30px; font-weight: 800; letter-spacing: 1px;
-  background: rgba(255, 255, 255, .16); border: 1px solid rgba(255, 255, 255, .3);
-  box-shadow: 0 8px 20px rgba(9, 24, 66, .22);
-  -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px);
-}
-.me-name { font-size: 19px; font-weight: 800; letter-spacing: 1px; }
-
-.me-list { padding: 6px 8px; }
-.me-entry {
-  display: flex; align-items: center; gap: 12px; width: 100%;
-  padding: 14px 10px; min-height: 56px;
-  background: none; border: none; border-radius: 12px;
-  font-family: inherit; font-size: 15px; color: var(--text);
-  cursor: pointer; text-align: left; transition: background .15s;
-}
-.me-entry:active { background: var(--surface-2); }
-.me-entry + .me-entry { position: relative; }
-.me-entry + .me-entry::before {
-  content: ''; position: absolute; top: 0; left: 56px; right: 10px;
-  height: 1px; background: var(--line);
-}
-.me-ico {
-  flex: 0 0 auto; width: 34px; height: 34px; border-radius: 11px;
-  display: flex; align-items: center; justify-content: center;
-  color: #fff; font-size: 16px; box-shadow: 0 3px 8px rgba(15, 30, 70, .18);
-}
-.me-label { flex: 0 0 auto; font-weight: 650; }
-.me-entry .muted { flex: 1 1 auto; text-align: right; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.me-chev { flex: 0 0 auto; color: var(--muted); font-size: 22px; line-height: 1; font-weight: 300; }
 
 /* ========== ⑤ 题库体检 / 能力估分 / 每日一练 ========== */
 /* 新增语义色（告警）：日间 / 夜间两套主题都要有，避免深色模式下刺眼 */
@@ -803,25 +818,34 @@ html.dark {
 .daily-bank-progress i { display: block; height: 100%; border-radius: inherit; background: var(--ok); }
 .daily-bank-bottom .btn { flex: 0 0 auto; min-height: 38px; padding: 8px 15px; font-size: 13px; }
 
-/* ---- 每日一练卡片（首页）：一行标题 + 右侧按钮，进度条压在卡片底边 ---- */
+/* ---- 每日一练卡片（首页）：淡蓝底轻卡，不再和英雄卡抢渐变 ---- */
 .daily-card {
   position: relative; overflow: hidden;
   display: flex; align-items: center; gap: 12px;
-  background: var(--grad-primary); color: var(--on-primary);
-  border-radius: var(--radius); padding: 14px 16px 16px;
-  margin-bottom: 12px;
-  box-shadow: 0 10px 26px -8px var(--primary-glow);
+  background: var(--surface-3); color: var(--text);
+  border: 1px solid color-mix(in srgb, var(--primary) 18%, transparent);
+  border-radius: 18px; padding: 14px 16px 16px; margin-bottom: 12px;
+  cursor: pointer; transition: transform .12s ease;
 }
+.daily-card:active { transform: scale(.99); }
+.daily-ico {
+  flex: 0 0 auto; width: 40px; height: 40px; border-radius: 13px;
+  display: flex; align-items: center; justify-content: center;
+  color: #fff; background: var(--grad-primary); box-shadow: 0 4px 12px var(--primary-glow);
+}
+.daily-ico svg { width: 20px; height: 20px; display: block; }
 .daily-body { flex: 1; min-width: 0; }
-.daily-top { display: flex; align-items: center; gap: 8px; font-size: 12px; opacity: .9; }
-.daily-streak { margin-left: auto; font-weight: 700; }
-.daily-title { font-size: 18px; font-weight: 800; margin: 2px 0 1px; letter-spacing: .2px; }
-.daily-sub { font-size: 12px; opacity: .85; }
-.daily-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(255, 255, 255, .25); }
-.daily-bar i { display: block; height: 100%; background: #fff; transition: width .3s; }
+.daily-top { display: flex; align-items: center; gap: 8px; font-size: 11.5px; }
+.daily-eyebrow { color: var(--muted); font-weight: 600; }
+.daily-streak { margin-left: auto; font-weight: 700; color: var(--primary); }
+.daily-title { font-size: 16.5px; font-weight: 800; margin: 2px 0 1px; letter-spacing: .2px; }
+.daily-sub { font-size: 12px; color: var(--muted); }
+.daily-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: color-mix(in srgb, var(--primary) 16%, transparent); }
+.daily-bar i { display: block; height: 100%; background: var(--primary); transition: width .3s; }
 .daily-btn {
   flex: 0 0 auto; border-radius: 999px; padding: 8px 16px; font-weight: 700; font-size: 13px;
-  background: #fff; color: var(--primary-dark); cursor: pointer;
+  background: var(--grad-primary); color: var(--on-primary);
+  box-shadow: 0 4px 12px var(--primary-glow);
 }
 .daily-btn:active { transform: scale(.97); }
 
@@ -1132,42 +1156,13 @@ button:focus-visible, summary:focus-visible, [role="button"]:focus-visible {
   outline: 3px solid var(--primary-glow); outline-offset: 2px;
 }
 
-/* 题库：概览、每日一练、快捷入口各只出现一次；题库列表合并为轻量分组。 */
-.ov-card { padding: 12px 14px; margin-bottom: 8px; }
-.ov-total { font-size: 27px; line-height: 1.2; }
-.ov-cells { margin-top: 10px; padding: 9px 4px; border-radius: 12px; background: var(--surface-2); }
-.ov-cell + .ov-cell { border-left: 1px solid var(--line); }
-.daily-card { gap: 10px; margin-bottom: 8px; padding: 10px 14px 12px; box-shadow: 0 6px 16px -10px var(--primary-glow); }
-.daily-title { margin-top: 1px; font-size: 17px; }
-.daily-btn { padding: 7px 14px; }
-.quick-grid {
-  gap: 0; margin-bottom: 10px; padding: 4px;
-  background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
-  box-shadow: var(--shadow-card);
-}
-.quick-tile { padding: 8px 4px; background: transparent; border: 0; box-shadow: none; }
-.quick-tile:active { background: var(--surface-2); }
-.quick-icon { width: 34px; height: 34px; margin-bottom: 5px; border-radius: 10px; }
-.quick-label { font-size: 13px; }
-.bank-section-head, .review-list-head {
+/* 复习列表的分组标题（题库首页的标题样式已随 v1.12.0 首页重做迁到上面） */
+.review-list-head {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
   margin: 2px 2px 8px;
 }
-.bank-section-head b, .review-list-head b { font-size: 16px; }
-.bank-section-head span, .review-list-head span { color: var(--muted); font-size: 12px; }
-.bank-list {
-  padding: 0 14px; overflow: hidden;
-  background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
-  box-shadow: var(--shadow-card);
-}
-.bank-list .bank-card {
-  margin: 0; padding: 12px 0; border: 0; border-bottom: 1px solid var(--line);
-  border-radius: 0; box-shadow: none;
-}
-.bank-list .bank-card:last-child { border-bottom: 0; }
-.bank-list > .muted { padding: 12px 0 0; }
-.bank-card .bank-title { font-size: 16px; }
-.bank-more { margin-top: 12px; }
+.review-list-head b { font-size: 16px; }
+.review-list-head span { color: var(--muted); font-size: 12px; }
 
 /* 练习：首屏只呈现范围、模式、开始；高级设置按真实选择显示摘要。 */
 .setup-range-card, .setup-mode-card { padding: 16px; }
@@ -1303,31 +1298,6 @@ button:focus-visible, summary:focus-visible, [role="button"]:focus-visible {
 .trend-body { padding: 0 16px 16px; border-top: 1px solid var(--line); }
 .trend-title { margin: 16px 0 10px; font-size: 14px; font-weight: 650; }
 
-/* 我的：身份卡改为紧凑横排，四个入口采用统一 SVG 图标与双行说明。 */
-.me-hero { display: flex; flex-direction: row; align-items: center; gap: 0; padding: 14px 16px; color: var(--text); text-align: left; background: var(--card); }
-.me-hero .muted { color: var(--muted); }
-.me-avatar {
-  flex: 0 0 auto; width: 48px; height: 48px; margin: 0; border: 0; border-radius: 14px;
-  color: #fff; font-size: 24px; background: var(--primary); box-shadow: none;
-  -webkit-backdrop-filter: none; backdrop-filter: none;
-}
-.me-hero-copy { flex: 1 1 auto; min-width: 0; margin-left: 12px; }
-.me-name { font-size: 18px; }
-.me-version {
-  flex: 0 0 auto; margin-left: 8px; padding: 4px 8px; color: var(--muted);
-  font-size: 11px; background: var(--surface-2); border-radius: 8px;
-}
-.me-section-title { margin: 18px 4px 8px; color: var(--muted); font-size: 13px; }
-.me-list { padding: 0 14px; }
-.me-entry { min-height: 72px; gap: 12px; padding: 14px 0; }
-.me-ico { flex: 0 0 auto; width: 36px; height: 36px; border-radius: 10px; }
-.me-ico svg { width: 20px; height: 20px; }
-.me-entry .me-label { flex: 1 1 auto; min-width: 0; font-size: 15px; text-align: left; }
-.me-entry .me-label small { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; font-weight: 400; line-height: 1.4; }
-.me-entry .me-chev { flex: 0 0 auto; }
-.me-entry + .me-entry::before { left: 0; right: 0; }
-.me-footnote { margin: 16px 10px 0; color: var(--muted); font-size: 12px; line-height: 1.6; text-align: center; }
-
 /* ---------- 统计页 v2：概况、行动、趋势、章节、记录 ---------- */
 .stats-overview { display: flex; align-items: center; gap: 16px; margin-bottom: 10px; padding: 16px; }
 .overview-ring {
@@ -1419,3 +1389,165 @@ button:focus-visible, summary:focus-visible, [role="button"]:focus-visible {
 @media (prefers-reduced-motion: reduce) {
   .advanced-card summary i, .trend-card summary i { transition: none; }
 }
+
+/* ========== ⑥ 自定义弹窗（v1.12.0：替换原生 confirm / prompt） ==========
+   原生 confirm 在 WebView 里是系统白框（标题还写着「网址为 file:// 的网页显示」），
+   跟整套界面完全不搭。这里统一成主题化模态框：居中、圆角、跟随日/夜主题。 */
+.dlg-mask {
+  position: fixed; inset: 0; z-index: 120;
+  display: flex; align-items: center; justify-content: center;
+  padding: 24px 20px;
+  background: rgba(8, 12, 24, .56);
+  -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
+  animation: dlg-fade .16s ease both;
+}
+.dlg-mask.out { animation: dlg-fade .14s ease reverse both; pointer-events: none; }
+@keyframes dlg-fade { from { opacity: 0; } to { opacity: 1; } }
+
+.dlg {
+  width: 100%; max-width: 340px; max-height: 82vh;
+  display: flex; flex-direction: column;
+  padding: 22px 20px 16px;
+  background: var(--card); color: var(--text);
+  border: 1px solid var(--glass-line); border-radius: 22px;
+  box-shadow: 0 26px 64px rgba(8, 14, 34, .34), 0 4px 14px rgba(8, 14, 34, .12);
+  animation: dlg-pop .2s cubic-bezier(.2, .9, .3, 1.08) both;
+}
+@keyframes dlg-pop { from { opacity: 0; transform: translateY(14px) scale(.96); } to { opacity: 1; transform: none; } }
+
+.dlg-title { flex: 0 0 auto; font-size: 17px; font-weight: 700; line-height: 1.4; text-align: center; overflow-wrap: anywhere; }
+.dlg-msg {
+  flex: 0 1 auto; min-height: 0;
+  margin-top: 8px; font-size: 14px; line-height: 1.65; color: var(--exp-text);
+  text-align: center; overflow-wrap: anywhere;
+  overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+}
+.dlg-msg.long { text-align: left; font-size: 13.5px; }
+.dlg-input {
+  margin-top: 14px; width: 100%; padding: 12px 14px;
+  font-size: 15px; font-family: inherit; color: var(--text);
+  background: var(--surface-2); border: 1.5px solid var(--line); border-radius: 12px;
+  outline: none; -webkit-appearance: none; appearance: none;
+  transition: border-color .15s, box-shadow .15s, background-color .15s;
+}
+.dlg-input:focus { background: var(--card); border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-glow); }
+.dlg-actions { flex: 0 0 auto; display: flex; gap: 10px; margin-top: 20px; }
+.dlg-btn {
+  flex: 1 1 0; min-width: 0; min-height: 46px; padding: 10px 12px;
+  border: 1px solid var(--line); border-radius: 14px;
+  background: var(--surface-2); color: var(--text);
+  font-size: 15px; font-weight: 600; font-family: inherit; cursor: pointer;
+  transition: transform .08s ease, opacity .15s, box-shadow .15s;
+}
+.dlg-btn:active { transform: scale(.97); }
+.dlg-btn.primary {
+  background: var(--grad-primary); border-color: transparent; color: var(--on-primary);
+  box-shadow: 0 6px 16px var(--primary-glow);
+}
+.dlg-btn.danger {
+  background: var(--bad); border-color: transparent; color: #fff;
+  box-shadow: 0 6px 16px rgba(239, 68, 68, .3);
+}
+@media (max-width: 360px) {
+  .dlg { padding: 20px 16px 14px; border-radius: 20px; }
+  .dlg-title { font-size: 16px; }
+  .dlg-btn { min-height: 44px; font-size: 14.5px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dlg-mask, .dlg { animation: none; }
+}
+
+/* ========== ⑦ 「我的」页（v1.12.0 重做） ==========
+   头部：渐变身份卡 + 三格数据（题库 / 题目 / 笔记，数据都是页面本来就要读的）；
+   列表：图标改淡底同色系、双行说明、SVG 箭头，行高与首页题库卡统一。 */
+.me-hero {
+  position: relative; overflow: hidden;
+  display: block; padding: 18px 18px 16px; margin-bottom: 4px;
+  border: 0; border-radius: 20px; color: #fff; text-align: left;
+  background: var(--hero-grad);
+  box-shadow: 0 14px 30px -14px var(--primary-glow);
+}
+.me-hero::after {
+  content: ''; position: absolute; top: -52px; right: -38px;
+  width: 156px; height: 156px; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle, rgba(255, 255, 255, .26) 0%, rgba(255, 255, 255, 0) 68%);
+}
+.me-hero-top { position: relative; z-index: 1; display: flex; align-items: center; gap: 14px; }
+.me-avatar {
+  flex: 0 0 auto; width: 54px; height: 54px; margin: 0;
+  border-radius: 17px; border: 1px solid rgba(255, 255, 255, .32);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 25px; font-weight: 800; letter-spacing: 1px; color: #fff;
+  background: rgba(255, 255, 255, .18);
+  box-shadow: 0 8px 20px rgba(9, 24, 66, .2);
+  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+}
+.me-hero-copy { flex: 1 1 auto; min-width: 0; margin: 0; }
+.me-name { font-size: 19px; font-weight: 800; letter-spacing: .5px; color: #fff; }
+.me-sub { margin-top: 2px; font-size: 12px; color: rgba(255, 255, 255, .84); }
+.me-version {
+  flex: 0 0 auto; margin: 0; padding: 4px 10px; border-radius: 999px;
+  font-size: 11px; font-weight: 600; color: #fff;
+  background: rgba(255, 255, 255, .18); border: 1px solid rgba(255, 255, 255, .24);
+}
+.me-stats {
+  position: relative; z-index: 1;
+  display: grid; grid-template-columns: repeat(3, 1fr);
+  margin-top: 16px; padding: 12px 4px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, .14); border: 1px solid rgba(255, 255, 255, .2);
+}
+.me-stat { text-align: center; min-width: 0; }
+.me-stat + .me-stat { border-left: 1px solid rgba(255, 255, 255, .22); }
+.me-stat b {
+  display: block; font-size: 20px; font-weight: 800; line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.me-stat span { font-size: 11.5px; color: rgba(255, 255, 255, .84); }
+
+.me-section-title { margin: 18px 4px 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.me-list { padding: 4px 6px; }
+.me-entry {
+  display: flex; align-items: center; gap: 12px; width: 100%;
+  min-height: 64px; padding: 12px 8px;
+  background: none; border: 0; border-radius: 14px; cursor: pointer; text-align: left;
+  font-family: inherit; font-size: 15px; color: var(--text);
+  transition: background .15s;
+}
+.me-entry:active { background: var(--surface-2); }
+.me-entry + .me-entry { position: relative; }
+.me-entry + .me-entry::before {
+  content: ''; position: absolute; top: 0; left: 60px; right: 8px;
+  height: 1px; background: var(--line);
+}
+.me-ico {
+  flex: 0 0 auto; width: 40px; height: 40px; border-radius: 13px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 16px; box-shadow: none;
+  color: var(--c, var(--primary));
+  background: color-mix(in srgb, var(--c, var(--primary)) 14%, transparent);
+}
+.me-ico svg { width: 20px; height: 20px; display: block; }
+.me-entry .me-label { flex: 1 1 auto; min-width: 0; font-size: 15px; font-weight: 650; text-align: left; }
+.me-entry .me-label small {
+  display: block; margin-top: 3px; color: var(--muted);
+  font-size: 12px; font-weight: 400; line-height: 1.4;
+}
+.me-chev { flex: 0 0 auto; display: flex; align-items: center; color: var(--muted); font-size: 0; }
+.me-chev svg { width: 18px; height: 18px; display: block; }
+.me-footnote { margin: 18px 10px 0; color: var(--muted); font-size: 12px; line-height: 1.6; text-align: center; }
+@media (max-width: 360px) {
+  .me-avatar { width: 48px; height: 48px; font-size: 22px; }
+  .me-name { font-size: 17px; }
+  .me-stat b { font-size: 18px; }
+}
+
+/* 「我的」入口图标配色：夜间把偏暗的石板灰提亮，避免图标糊在深色卡片里 */
+.me-ico.c-primary { --c: var(--primary); }
+.me-ico.c-amber { --c: #d97706; }
+.me-ico.c-slate { --c: #64748b; }
+.me-ico.c-green { --c: #3d8f5f; }
+html.dark .me-ico.c-amber { --c: #f0a43a; }
+html.dark .me-ico.c-slate { --c: #9aa7bd; }
+html.dark .me-ico.c-green { --c: #5fb883; }
