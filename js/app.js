@@ -1,6 +1,6 @@
 /* ========== 主应用：hash 路由 + 页面渲染 ========== */
 const App = (() => {
-  const VERSION = '1.12.0'; // 与 apk-src/app/build.gradle 的 versionName 保持一致（build-single.mjs 会按 tag 覆盖）
+  const VERSION = '1.13.0'; // 与 apk-src/app/build.gradle 的 versionName 保持一致（build-single.mjs 会按 tag 覆盖）
   let session = null; // 当前答题会话
 
   const $view = () => document.getElementById('view');
@@ -673,47 +673,25 @@ const App = (() => {
     const secTotal = banks.reduce((s, b) => s + (b.sections || []).length, 0);
 
     $view().innerHTML = `
-      <section class="hm-hero">
-        <div class="hm-hero-main">
-          <div class="hm-hero-label">题目总量</div>
-          <div class="hm-hero-num">${total}<span>题</span></div>
-          <div class="hm-hero-meta">${banks.length} 个题库${secTotal ? ` · ${secTotal} 章` : ''}</div>
-        </div>
-        ${last ? `
-        <div class="hm-resume">
-          <div class="hm-resume-info">上次做到 <b>${Math.min(last.index + 1, last.ids.length)}/${last.ids.length}</b> 题</div>
-          <button class="hm-resume-link" onclick="App.clearProgress()">重来</button>
-          <button class="hm-resume-btn" onclick="App.resumeLast()">继续</button>
-        </div>` : ''}
-      </section>
+      <header class="hm-head">
+        <div class="eyebrow">题库总数</div>
+        <div class="figure">${total}<span>题</span></div>
+        <div class="pg-sub">${banks.length} 个题库${secTotal ? ` · ${secTotal} 章` : ''}</div>
+      </header>
+      ${last ? `
+      <div class="hm-resume">
+        <div class="hm-resume-txt">上次做到<b>${Math.min(last.index + 1, last.ids.length)}/${last.ids.length}</b>题</div>
+        <button class="link" onclick="App.clearProgress()">重来</button>
+        <button class="solid" onclick="App.resumeLast()">继续</button>
+      </div>` : ''}
       <div id="daily-slot"></div>
-      <div class="quick-card">
-        <button class="quick-tile" onclick="App.navigate('#/star')">
-          <span class="quick-ico" style="--c:#d97706">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/></svg>
-          </span>
-          <span class="quick-label">收藏夹</span>
-        </button>
-        <button class="quick-tile" onclick="App.navigate('#/canon')">
-          <span class="quick-ico" style="--c:#7c3aed">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M9 11h6"/><path d="M9 15h4"/></svg>
-          </span>
-          <span class="quick-label">粘贴导入</span>
-        </button>
-        <button class="quick-tile" onclick="App.navigate('#/search')">
-          <span class="quick-ico" style="--c:#0e9f6e">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
-          </span>
-          <span class="quick-label">搜题</span>
-        </button>
-        <button class="quick-tile" onclick="App.wrongRedo()">
-          <span class="quick-ico" style="--c:#e05656">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 8v4l3 2"/></svg>
-          </span>
-          <span class="quick-label">错题重做</span>
-        </button>
-      </div>
-      <div class="bank-section-head"><b>题库列表</b><span>${banks.length} 个题库</span></div>
+      <nav class="quick">
+        <button onclick="App.navigate('#/star')">收藏夹</button>
+        <button onclick="App.navigate('#/canon')">粘贴导入</button>
+        <button onclick="App.navigate('#/search')">搜题</button>
+        <button onclick="App.wrongRedo()">错题重做</button>
+      </nav>
+      <div class="bk-head"><b>题库列表</b><span>${banks.length} 个题库</span></div>
       ${banks.length > LIMIT ? `
       <div class="list-tools">
         <input id="bank-search" class="search-input" placeholder="搜索题库名称…" value="">
@@ -723,8 +701,8 @@ const App = (() => {
           <button class="chip" data-v="count">按题量</button>
         </div>
       </div>` : ''}
-      <div class="bank-list" id="bank-list"></div>
-      <button class="btn ghost big" id="bank-more" style="display:none"></button>`;
+      <div class="bk-list" id="bank-list"></div>
+      <button class="btn ghost big bk-more" id="bank-more" style="display:none"></button>`;
 
     const listEl = document.getElementById('bank-list');
     const moreBtn = document.getElementById('bank-more');
@@ -741,29 +719,21 @@ const App = (() => {
       return arr.slice().sort((a, b) => (a.frozen ? 1 : 0) - (b.frozen ? 1 : 0));
     }
 
-    /* 题库头像：取名字首字 + 按名字哈希固定配色（同一个库每次进来颜色一样） */
-    function avaOf(name) {
-      const s = String(name == null ? '' : name).trim();
-      let h = 0;
-      for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
-      return { ch: (s[0] || '题').toUpperCase(), c: h % 6 };
-    }
-
-    function cardHtml(b) {
+    function cardHtml(b, idx) {
       const na = info[b.id]?.noAns || 0;
       const secs = (b.sections || []).length;
-      const ava = avaOf(b.name);
       return `
-        <div class="bank-card${b.frozen ? ' frozen' : ''}" data-bid="${b.id}">
-          <div class="bank-main" onclick="App.startBank('${b.id}')">
-            <span class="bank-ava c${ava.c}">${escapeHtml(ava.ch)}</span>
-            <div class="bank-txt">
-              <div class="bank-name">${escapeHtml(b.name)}${b.frozen ? '<span class="bank-tag">冻结</span>' : ''}</div>
-              <div class="bank-meta">${b.count || 0} 题${secs ? ` · ${secs} 章` : ''} · ${new Date(b.createdAt).toLocaleDateString()}${na ? ` · <b class="na-badge">${na} 题缺答案</b>` : ''}</div>
+        <div class="bk${b.frozen ? ' frozen' : ''}" data-bid="${b.id}">
+          <div class="bk-main" onclick="App.startBank('${b.id}')">
+            <span class="bk-no">${String(idx + 1).padStart(2, '0')}</span>
+            <div class="bk-txt">
+              <div class="bk-name">${escapeHtml(b.name)}${b.frozen ? '<span class="bk-tag">冻结</span>' : ''}</div>
+              <div class="bk-meta">${secs ? `${secs} 章 · ` : ''}${new Date(b.createdAt).toLocaleDateString()}${na ? ` · <em>${na} 题缺答案</em>` : ''}</div>
             </div>
+            <span class="bk-count">${b.count || 0}<small>题</small></span>
           </div>
-          ${b.count ? `<button class="bank-go" onclick="event.stopPropagation();App.navigate('#/bank/${b.id}')">选题</button>` : ''}
-          <button class="bank-menu" aria-label="题库操作" onclick="event.stopPropagation();App.bankMenu('${b.id}')">
+          ${b.count ? `<button class="bk-go" onclick="event.stopPropagation();App.navigate('#/bank/${b.id}')">选题</button>` : ''}
+          <button class="bk-menu" aria-label="题库操作" onclick="event.stopPropagation();App.bankMenu('${b.id}')">
             <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
           </button>
         </div>`;
@@ -773,7 +743,7 @@ const App = (() => {
       const arr = matched();
       const show = expanded ? arr : arr.slice(0, LIMIT);
       listEl.innerHTML = arr.length
-        ? show.map(cardHtml).join('') + (arr.length > LIMIT && !expanded
+        ? show.map((b, i) => cardHtml(b, i)).join('') + (arr.length > LIMIT && !expanded
           ? `<div class="muted small center" style="margin-top:10px">已显示 ${show.length} / ${arr.length} 个题库</div>` : '')
         : (banks.length
           ? `<div class="empty" style="padding:30px 0">没有匹配的题库<br><span class="muted small">清空搜索框可看全部</span></div>`
@@ -799,7 +769,7 @@ const App = (() => {
     /* ---- 首帧之后再补这两块（都要扫全部题目，放前面会让首页白一下） ---- */
     setTimeout(async () => {
       const view0 = $view();
-      const alive = () => view0 && view0.isConnected && !!view0.querySelector('.hm-hero');
+      const alive = () => view0 && view0.isConnected && !!view0.querySelector('.hm-head');
       if (!alive()) return;
       try {
         for (const b of banks) {
@@ -812,11 +782,10 @@ const App = (() => {
         for (const b of banks) {
           const na = info[b.id].noAns;
           if (!na) continue;
-          const metaEl = view0.querySelector(`.bank-card[data-bid="${b.id}"] .bank-meta`);
-          if (metaEl && !metaEl.querySelector('.na-badge')) {
-            const tag = document.createElement('b');
-            tag.className = 'na-badge';
-            tag.textContent = `${na} 题缺答案`;
+          const metaEl = view0.querySelector(`.bk[data-bid="${b.id}"] .bk-meta`);
+          if (metaEl && !metaEl.querySelector('em')) {
+            const tag = document.createElement('em');
+            tag.textContent = ` · ${na} 题缺答案`;
             metaEl.appendChild(tag);
           }
         }
@@ -829,20 +798,17 @@ const App = (() => {
         const slot = view0.querySelector('#daily-slot');
         if (!slot) return;
         slot.innerHTML = `
-      <div class="daily-card" onclick="App.navigate('#/daily')">
-        <span class="daily-ico">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="16" rx="3"/><path d="M8 2.5v4M16 2.5v4M3.5 9.5h17"/><path d="M8.5 14l2.2 2.2 4.3-4.4"/></svg>
-        </span>
-        <div class="daily-body">
-          <div class="daily-top"><span class="daily-eyebrow">每日一练 · 按题库</span><span class="daily-streak">连续 ${st.days || 0} 天</span></div>
-          <div class="daily-title">${d.pending ? '还有 ' + d.pending + ' 个题库没练' : '今天全部练完 ✓'}</div>
-          <div class="daily-sub">${d.pending
+      <section class="dl" onclick="App.navigate('#/daily')">
+        <div class="sect-head"><i>01</i><b>每日一练</b><span>连续 ${st.days || 0} 天</span></div>
+        <div class="dl-title">${d.pending ? '还有 ' + d.pending + ' 个题库没练' : '今天全部练完'}</div>
+        <div class="dl-row">
+          <div class="dl-sub">${d.pending
             ? `每库 ${d.size} 题 · 已完成 ${d.done}/${d.total}`
             : `完成 ${d.total} 个题库 · 点开可再来一组`}</div>
+          <button class="solid sm">${d.pending ? '开始' : '看小结'}</button>
         </div>
-        <span class="daily-btn">${d.pending ? '开始' : '看小结'}</span>
-        <div class="daily-bar"><i style="width:${Math.round(d.done / d.total * 100)}%"></i></div>
-      </div>`;
+        <div class="dl-bar"><i style="width:${Math.round(d.done / d.total * 100)}%"></i></div>
+      </section>`;
       } catch (e) {
         console.error('[home] 后台补数据失败', e);
       }
@@ -909,12 +875,12 @@ const App = (() => {
           <button class="sheet-close" id="bm-close">×</button>
         </div>
         <div class="sheet-sub">${count} 题${secs ? ` · ${secs} 章` : ''}${na ? ` · <b style="color:var(--bad)">${na} 题缺答案</b>` : ''}</div>
-        <button class="menu-row" data-a="answers"><span>${na ? `🩹 补答案 <b class="menu-num">${na}</b>` : '✅ 答案校验'}</span><i>›</i></button>
-        <button class="menu-row" data-a="audit"><span>🩺 题库体检</span><i>›</i></button>
-        <button class="menu-row" data-a="daily"><span>📅 今日一练</span><i>›</i></button>
-        <button class="menu-row" data-a="freeze"><span>${b.frozen ? '☀️ 解冻题库' : '❄️ 冻结题库'}</span><i>›</i></button>
-        <button class="menu-row" data-a="rename"><span>✏️ 改名</span><i>›</i></button>
-        <button class="menu-row danger" data-a="del"><span>🗑 删除题库</span><i>›</i></button>
+        <button class="menu-row" data-a="answers"><span class="menu-no">01</span><span>${na ? `补答案<b class="menu-num">${na}</b>` : '答案校验'}</span></button>
+        <button class="menu-row" data-a="audit"><span class="menu-no">02</span><span>题库体检</span></button>
+        <button class="menu-row" data-a="daily"><span class="menu-no">03</span><span>今日一练</span></button>
+        <button class="menu-row" data-a="freeze"><span class="menu-no">04</span><span>${b.frozen ? '解冻题库' : '冻结题库'}</span></button>
+        <button class="menu-row" data-a="rename"><span class="menu-no">05</span><span>改名</span></button>
+        <button class="menu-row danger" data-a="del"><span class="menu-no">06</span><span>删除题库</span></button>
       </div>`;
     const close = () => mask.remove();
     mask.onclick = e => { if (e.target === mask) close(); };
@@ -4923,45 +4889,39 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
     const qTotal = banks.reduce((n, b) => n + (b.count || 0), 0);
     const nNotes = await noteCount();
     $view().innerHTML = `
-      <section class="me-hero">
-        <div class="me-hero-top">
-          <div class="me-avatar">刷</div>
-          <div class="me-hero-copy">
-            <div class="me-name">刷题宝</div>
-            <div class="me-sub">本地离线 · 数据只存本机</div>
-          </div>
-          <span class="me-version">v${VERSION}</span>
+      <header class="me-top">
+        <div class="me-title"><b>刷题宝</b><span>v${VERSION}</span></div>
+        <div class="me-sub">本地离线 · 数据只存本机</div>
+        <div class="me-figs">
+          <div><b>${banks.length}</b><span>题库</span></div>
+          <div><b>${qTotal}</b><span>题目</span></div>
+          <div><b>${nNotes}</b><span>笔记</span></div>
         </div>
-        <div class="me-stats">
-          <div class="me-stat"><b>${banks.length}</b><span>题库</span></div>
-          <div class="me-stat"><b>${qTotal}</b><span>题目</span></div>
-          <div class="me-stat"><b>${nNotes}</b><span>笔记</span></div>
-        </div>
-      </section>
-      <div class="me-section-title">偏好与数据</div>
-      <div class="card me-list">
-        <button class="me-entry" onclick="App.navigate('#/settings')">
-          <span class="me-ico c-primary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1l2-1.5-2-3.4-2.3 1a8 8 0 0 0-1.7-1L14.5 3h-5L9 6a8 8 0 0 0-1.7 1L5 6.1 3 9.5 5 11a7 7 0 0 0 0 2l-2 1.5 2 3.4 2.3-1a8 8 0 0 0 1.7 1l.5 3.1h5l.4-3.1a8 8 0 0 0 1.7-1l2.3 1 2-3.4-2-1.5a7 7 0 0 0 .1-1z"/></svg></span>
-          <span class="me-label">设置<small>作答、外观、智能工具与备份</small></span>
-          <span class="me-chev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></span>
+      </header>
+      <div class="me-list">
+        <div class="me-list-head">偏好与数据</div>
+        <button class="me-row" onclick="App.navigate('#/settings')">
+          <i>01</i>
+          <span class="me-row-txt"><b>设置</b><small>作答、外观、智能工具与备份</small></span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>
         </button>
-        <button class="me-entry" onclick="App.navigate('#/notes')">
-          <span class="me-ico c-amber"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M8 7h8M8 11h6"/></svg></span>
-          <span class="me-label">我的笔记<small>${nNotes ? nNotes + ' 条笔记' : '给题目写感悟'}</small></span>
-          <span class="me-chev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></span>
+        <button class="me-row" onclick="App.navigate('#/notes')">
+          <i>02</i>
+          <span class="me-row-txt"><b>我的笔记</b><small>${nNotes ? nNotes + ' 条笔记' : '给题目写感悟'}</small></span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>
         </button>
-        <button class="me-entry" onclick="App.navigate('#/recycle')">
-          <span class="me-ico c-slate"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 15H6L5 6M10 11v5M14 11v5"/></svg></span>
-          <span class="me-label">回收站<small>恢复误删的题库或题目</small></span>
-          <span class="me-chev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></span>
+        <button class="me-row" onclick="App.navigate('#/recycle')">
+          <i>03</i>
+          <span class="me-row-txt"><b>回收站</b><small>恢复误删的题库或题目</small></span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>
         </button>
-        <button class="me-entry" id="check-update">
-          <span class="me-ico c-green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.34 5.66M20 4v7h-7"/></svg></span>
-          <span class="me-label">检查更新<small>查看新版本与更新内容</small></span>
-          <span class="me-chev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></span>
+        <button class="me-row" id="check-update">
+          <i>04</i>
+          <span class="me-row-txt"><b>检查更新</b><small>查看新版本与更新内容</small></span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>
         </button>
       </div>
-      <div class="me-footnote">题库与作答数据只保存在本机，建议定期导出备份。</div>`;
+      <div class="me-foot">题库与作答数据只保存在本机，建议定期导出备份。</div>`;
 
     /* 检查更新：拉 GitHub 最新 Release 对比版本号，有新版直接打开 APK 下载直链 */
     document.getElementById('check-update').onclick = async () => {
