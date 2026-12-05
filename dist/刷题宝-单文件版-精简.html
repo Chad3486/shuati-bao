@@ -1242,7 +1242,7 @@ button:focus-visible, summary:focus-visible, [role="button"]:focus-visible {
    5. 语义色降饱和：答对墨绿、答错绛红、收藏赭黄。
    旧令牌全部重定向到这套语言，其它页面不改结构也跟着换气质。
    ========================================================================== */
-:root {
+html:not(.quiz-legacy) {
   --paper: #F4F1EA;
   --paper-2: #FBF9F4;
   --ink: #1A1917;
@@ -1293,7 +1293,7 @@ button:focus-visible, summary:focus-visible, [role="button"]:focus-visible {
   --toast-text: #F4F1EA;
   --tabbar-h: 58px;
 }
-html.dark {
+html.dark:not(.quiz-legacy) {
   --paper: #131312;
   --paper-2: #1B1A18;
   --ink: #ECE8DF;
@@ -1320,240 +1320,240 @@ html.dark {
 }
 
 /* ---------- 基底 ---------- */
-body { font-family: var(--sans); background: var(--bg); color: var(--text); -webkit-font-smoothing: antialiased; }
-#app { max-width: 600px; }
-#view { padding: 6px 20px calc(var(--tabbar-h) + 30px); }
-#view > * { animation: none; }   /* 编辑风要安静，不要卡片一个个飞进来 */
+html:not(.quiz-legacy) body { font-family: var(--sans); background: var(--bg); color: var(--text); -webkit-font-smoothing: antialiased; }
+html:not(.quiz-legacy) #app { max-width: 600px; }
+html:not(.quiz-legacy) #view { padding: 6px 20px calc(var(--tabbar-h) + 30px); }
+html:not(.quiz-legacy) #view > * { animation: none; }   /* 编辑风要安静，不要卡片一个个飞进来 */
 
 /* ---------- 顶栏：衬线标题左对齐，下方一条细线 ---------- */
-#topbar {
+html:not(.quiz-legacy) #topbar {
   height: 56px; padding: 0 20px;
   background: var(--glass-bg); border-bottom: 1px solid var(--rule);
   -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
 }
-.topbar-title {
+html:not(.quiz-legacy) .topbar-title {
   font-family: var(--serif); font-size: 20px; font-weight: 600;
   text-align: left; letter-spacing: .6px;
 }
-.topbar-back { font-size: 24px; color: var(--text); padding: 4px 12px 4px 0; }
-.topbar-spacer { width: 20px; }
-#topbar:not(.has-back) .topbar-spacer:first-child { width: 0; }
+html:not(.quiz-legacy) .topbar-back { font-size: 24px; color: var(--text); padding: 4px 12px 4px 0; }
+html:not(.quiz-legacy) .topbar-spacer { width: 20px; }
+html:not(.quiz-legacy) #topbar:not(.has-back) .topbar-spacer:first-child { width: 0; }
 
 /* ---------- 底部导航：线性图标 + 顶部 2px 强调线标选中 ---------- */
-#tabbar {
+html:not(.quiz-legacy) #tabbar {
   background: var(--glass-bg); border-top: 1px solid var(--rule); box-shadow: none;
   -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
 }
-.tab { position: relative; gap: 4px; color: var(--ink-3); font-size: 10.5px; letter-spacing: .5px; }
-.tab svg { width: 22px; height: 22px; padding: 0; border-radius: 0; stroke-width: 1.5; }
-.tab.on { color: var(--ink); font-weight: 600; }
-.tab.on svg { background: none; transform: none; stroke-width: 1.9; }
-.tab.on::before {
+html:not(.quiz-legacy) .tab { position: relative; gap: 4px; color: var(--ink-3); font-size: 10.5px; letter-spacing: .5px; }
+html:not(.quiz-legacy) .tab svg { width: 22px; height: 22px; padding: 0; border-radius: 0; stroke-width: 1.5; }
+html:not(.quiz-legacy) .tab.on { color: var(--ink); font-weight: 600; }
+html:not(.quiz-legacy) .tab.on svg { background: none; transform: none; stroke-width: 1.9; }
+html:not(.quiz-legacy) .tab.on::before {
   content: ''; position: absolute; top: 0; left: 50%;
   width: 20px; height: 2px; margin-left: -10px; background: var(--accent);
 }
 
 /* ---------- 通用组件压平：直角、细线、无阴影 ---------- */
-.card { background: var(--card); border: 1px solid var(--rule); border-radius: var(--radius); padding: 16px; margin-bottom: 12px; box-shadow: none; }
-.card-title { font-family: var(--serif); font-size: 15px; font-weight: 600; letter-spacing: .3px; }
-.muted { color: var(--ink-3); }
-.empty { font-family: var(--serif); font-size: 15px; color: var(--ink-3); }
-.empty::before { content: ''; }
+html:not(.quiz-legacy) .card { background: var(--card); border: 1px solid var(--rule); border-radius: var(--radius); padding: 16px; margin-bottom: 12px; box-shadow: none; }
+html:not(.quiz-legacy) .card-title { font-family: var(--serif); font-size: 15px; font-weight: 600; letter-spacing: .3px; }
+html:not(.quiz-legacy) .muted { color: var(--ink-3); }
+html:not(.quiz-legacy) .empty { font-family: var(--serif); font-size: 15px; color: var(--ink-3); }
+html:not(.quiz-legacy) .empty::before { content: ''; }
 
-.btn { border-radius: 3px; font-weight: 600; letter-spacing: .5px; }
-.btn.primary { background: var(--ink); color: var(--on-primary); box-shadow: none; }
-.btn.primary:active { box-shadow: none; opacity: .86; }
-.btn.primary:disabled { background: var(--disabled-bg); color: var(--paper); }
-.btn.ghost { background: transparent; color: var(--text); border: 1px solid var(--rule-2); }
-.btn.big { font-size: 15.5px; padding: 14px; }
+html:not(.quiz-legacy) .btn { border-radius: 3px; font-weight: 600; letter-spacing: .5px; }
+html:not(.quiz-legacy) .btn.primary { background: var(--ink); color: var(--on-primary); box-shadow: none; }
+html:not(.quiz-legacy) .btn.primary:active { box-shadow: none; opacity: .86; }
+html:not(.quiz-legacy) .btn.primary:disabled { background: var(--disabled-bg); color: var(--paper); }
+html:not(.quiz-legacy) .btn.ghost { background: transparent; color: var(--text); border: 1px solid var(--rule-2); }
+html:not(.quiz-legacy) .btn.big { font-size: 15.5px; padding: 14px; }
 
-.chip { border: 1px solid var(--rule-2); background: transparent; color: var(--text); border-radius: 3px; padding: 6px 12px; font-size: 12.5px; }
-.chip.on { background: var(--ink); border-color: var(--ink); color: var(--on-primary); font-weight: 600; box-shadow: none; }
+html:not(.quiz-legacy) .chip { border: 1px solid var(--rule-2); background: transparent; color: var(--text); border-radius: 3px; padding: 6px 12px; font-size: 12.5px; }
+html:not(.quiz-legacy) .chip.on { background: var(--ink); border-color: var(--ink); color: var(--on-primary); font-weight: 600; box-shadow: none; }
 
-.seg { background: var(--surface-2); border-radius: 3px; padding: 3px; }
-.seg button { border-radius: 2px; }
-.seg button.on { background: var(--ink); color: var(--on-primary); box-shadow: none; }
+html:not(.quiz-legacy) .seg { background: var(--surface-2); border-radius: 3px; padding: 3px; }
+html:not(.quiz-legacy) .seg button { border-radius: 2px; }
+html:not(.quiz-legacy) .seg button.on { background: var(--ink); color: var(--on-primary); box-shadow: none; }
 
-.search-input {
+html:not(.quiz-legacy) .search-input {
   background-color: transparent; border: 0; border-bottom: 1px solid var(--rule-2); border-radius: 0;
   padding: 11px 4px 11px 28px; background-position: 2px center; background-size: 16px 16px; font-size: 14.5px;
 }
-.search-input:focus { background-color: transparent; border-color: var(--accent); box-shadow: none; }
-.list-tools { gap: 12px; margin: 0 0 14px; }
+html:not(.quiz-legacy) .search-input:focus { background-color: transparent; border-color: var(--accent); box-shadow: none; }
+html:not(.quiz-legacy) .list-tools { gap: 12px; margin: 0 0 14px; }
 
-.option { border-radius: 4px; border-color: var(--rule); background: transparent; }
-.option.picked { border-color: var(--ink); background: var(--surface-2); box-shadow: none; }
-.q-type, .q-type.single, .q-type.multi, .q-type.judge, .q-type.fill {
+html:not(.quiz-legacy) .option { border-radius: 4px; border-color: var(--rule); background: transparent; }
+html:not(.quiz-legacy) .option.picked { border-color: var(--ink); background: var(--surface-2); box-shadow: none; }
+html:not(.quiz-legacy) .q-type, html:not(.quiz-legacy) .q-type.single, html:not(.quiz-legacy) .q-type.multi, html:not(.quiz-legacy) .q-type.judge, html:not(.quiz-legacy) .q-type.fill {
   background: transparent; color: var(--ink); border: 1px solid var(--rule-2);
   border-radius: 2px; font-weight: 600; letter-spacing: 1px;
 }
-.progress-bar, .quiz-bar-fill, .daily-overview-bar i, .acc-fill { background: var(--accent); }
-.progress-bar::after { display: none; }
+html:not(.quiz-legacy) .progress-bar, html:not(.quiz-legacy) .quiz-bar-fill, html:not(.quiz-legacy) .daily-overview-bar i, html:not(.quiz-legacy) .acc-fill, html:not(.quiz-legacy) .week-track i { background: var(--accent); }
+html:not(.quiz-legacy) .progress-bar::after { display: none; }
 
-#toast { background: var(--toast-bg); color: var(--toast-text); border-radius: 3px; font-size: 13px; padding: 10px 16px; box-shadow: none; }
+html:not(.quiz-legacy) #toast { background: var(--toast-bg); color: var(--toast-text); border-radius: 3px; font-size: 13px; padding: 10px 16px; box-shadow: none; }
 
 /* 底部弹层：纸面 + 细线，菜单行改成细线分隔的清单 */
-.sheet-mask { background: rgba(20, 19, 17, .5); justify-content: center; }
-.sheet-panel { background: var(--paper); border-radius: 12px 12px 0 0; box-shadow: none; border-top: 1px solid var(--rule); max-width: 600px; padding: 18px 20px calc(18px + env(safe-area-inset-bottom, 0px)); }
-.sheet-head b { font-family: var(--serif); font-size: 16px; font-weight: 600; }
-.sheet-sub { color: var(--ink-3); }
-.menu-row { border-radius: 0; padding: 15px 2px; margin: 0; border-bottom: 1px solid var(--rule); font-size: 15px; }
-.menu-row:last-child { border-bottom: 0; }
-.menu-row i { display: none; }
-.menu-row .menu-no { flex: 0 0 auto; width: 24px; font-family: var(--serif); font-size: 11px; color: var(--ink-3); }
-.menu-row.danger { color: var(--bad); }
-.menu-num { background: transparent; color: var(--bad); padding: 0; margin-left: 6px; font-family: var(--serif); }
+html:not(.quiz-legacy) .sheet-mask { background: rgba(20, 19, 17, .5); justify-content: center; }
+html:not(.quiz-legacy) .sheet-panel { background: var(--paper); border-radius: 12px 12px 0 0; box-shadow: none; border-top: 1px solid var(--rule); max-width: 600px; padding: 18px 20px calc(18px + env(safe-area-inset-bottom, 0px)); }
+html:not(.quiz-legacy) .sheet-head b { font-family: var(--serif); font-size: 16px; font-weight: 600; }
+html:not(.quiz-legacy) .sheet-sub { color: var(--ink-3); }
+html:not(.quiz-legacy) .menu-row { border-radius: 0; padding: 15px 2px; margin: 0; border-bottom: 1px solid var(--rule); font-size: 15px; }
+html:not(.quiz-legacy) .menu-row:last-child { border-bottom: 0; }
+html:not(.quiz-legacy) .menu-row i { display: none; }
+html:not(.quiz-legacy) .menu-row .menu-no { flex: 0 0 auto; width: 24px; font-family: var(--serif); font-size: 11px; color: var(--ink-3); }
+html:not(.quiz-legacy) .menu-row.danger { color: var(--bad); }
+html:not(.quiz-legacy) .menu-num { background: transparent; color: var(--bad); padding: 0; margin-left: 6px; font-family: var(--serif); }
 
 /* ---------- 编辑排版基元 ---------- */
-.eyebrow { font-size: 11px; font-weight: 600; letter-spacing: .2em; color: var(--ink-3); }
-.figure {
+html:not(.quiz-legacy) .eyebrow { font-size: 11px; font-weight: 600; letter-spacing: .2em; color: var(--ink-3); }
+html:not(.quiz-legacy) .figure {
   margin-top: 8px;
   font-family: var(--serif); font-size: 60px; font-weight: 600; line-height: 1.02;
   letter-spacing: -1px; font-variant-numeric: tabular-nums lining-nums; color: var(--ink);
 }
-.figure span { font-family: var(--sans); font-size: 13px; font-weight: 500; letter-spacing: 0; color: var(--ink-3); margin-left: 8px; }
-.pg-sub { margin-top: 8px; font-size: 13px; color: var(--ink-3); }
+html:not(.quiz-legacy) .figure span { font-family: var(--sans); font-size: 13px; font-weight: 500; letter-spacing: 0; color: var(--ink-3); margin-left: 8px; }
+html:not(.quiz-legacy) .pg-sub { margin-top: 8px; font-size: 13px; color: var(--ink-3); }
 
-.sect-head { display: flex; align-items: baseline; gap: 10px; }
-.sect-head i { font-family: var(--serif); font-style: normal; font-size: 12px; font-weight: 600; color: var(--accent); }
-.sect-head b { font-family: var(--serif); font-size: 17px; font-weight: 600; letter-spacing: .6px; }
-.sect-head span { margin-left: auto; font-size: 12px; color: var(--ink-3); }
+html:not(.quiz-legacy) .sect-head { display: flex; align-items: baseline; gap: 10px; }
+html:not(.quiz-legacy) .sect-head i { font-family: var(--serif); font-style: normal; font-size: 12px; font-weight: 600; color: var(--accent); }
+html:not(.quiz-legacy) .sect-head b { font-family: var(--serif); font-size: 17px; font-weight: 600; letter-spacing: .6px; }
+html:not(.quiz-legacy) .sect-head span { margin-left: auto; font-size: 12px; color: var(--ink-3); }
 
-.solid {
+html:not(.quiz-legacy) .solid {
   flex: 0 0 auto; border: 0; border-radius: 2px; cursor: pointer;
   background: var(--ink); color: var(--on-primary);
   font-family: inherit; font-size: 13.5px; font-weight: 600; letter-spacing: .8px;
   min-height: 38px; padding: 9px 22px;
   transition: opacity .12s, transform .08s;
 }
-.solid:active { transform: scale(.97); opacity: .88; }
-.solid.sm { min-height: 34px; padding: 7px 18px; font-size: 13px; }
-.link {
+html:not(.quiz-legacy) .solid:active { transform: scale(.97); opacity: .88; }
+html:not(.quiz-legacy) .solid.sm { min-height: 34px; padding: 7px 18px; font-size: 13px; }
+html:not(.quiz-legacy) .link {
   flex: 0 0 auto; border: 0; background: none; cursor: pointer; padding: 6px 2px;
   font-family: inherit; font-size: 13px; color: var(--ink-2);
   text-decoration: underline; text-underline-offset: 4px; text-decoration-color: var(--rule-2);
 }
-.link:active { opacity: .55; }
+html:not(.quiz-legacy) .link:active { opacity: .55; }
 
 /* ---------- 题库首页 ---------- */
-.hm-head { padding-top: 10px; }
-.hm-resume {
+html:not(.quiz-legacy) .hm-head { padding-top: 10px; }
+html:not(.quiz-legacy) .hm-resume {
   display: flex; align-items: center; gap: 14px;
   margin-top: 22px; padding: 14px 0;
   border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule);
 }
-.hm-resume-txt { flex: 1; min-width: 0; font-size: 13.5px; color: var(--ink-2); }
-.hm-resume-txt b {
+html:not(.quiz-legacy) .hm-resume-txt { flex: 1; min-width: 0; font-size: 13.5px; color: var(--ink-2); }
+html:not(.quiz-legacy) .hm-resume-txt b {
   font-family: var(--serif); font-size: 18px; font-weight: 600; color: var(--ink);
   font-variant-numeric: tabular-nums; margin: 0 3px;
 }
 
 /* 每日一练：标题就是内容，没有底板 */
-.dl { margin-top: 26px; cursor: pointer; }
-.dl-title { margin-top: 12px; font-family: var(--serif); font-size: 23px; font-weight: 600; line-height: 1.35; letter-spacing: .3px; }
-.dl-row { display: flex; align-items: center; gap: 14px; margin-top: 8px; }
-.dl-sub { flex: 1; min-width: 0; font-size: 13px; color: var(--ink-3); }
-.dl-bar { height: 2px; margin-top: 16px; background: var(--rule); }
-.dl-bar i { display: block; height: 100%; background: var(--accent); transition: width .3s; }
+html:not(.quiz-legacy) .dl { margin-top: 26px; cursor: pointer; }
+html:not(.quiz-legacy) .dl-title { margin-top: 12px; font-family: var(--serif); font-size: 23px; font-weight: 600; line-height: 1.35; letter-spacing: .3px; }
+html:not(.quiz-legacy) .dl-row { display: flex; align-items: center; gap: 14px; margin-top: 8px; }
+html:not(.quiz-legacy) .dl-sub { flex: 1; min-width: 0; font-size: 13px; color: var(--ink-3); }
+html:not(.quiz-legacy) .dl-bar { height: 2px; margin-top: 16px; background: var(--rule); }
+html:not(.quiz-legacy) .dl-bar i { display: block; height: 100%; background: var(--accent); transition: width .3s; }
 
 /* 快捷入口：四个文字入口，细线分隔 */
-.quick {
+html:not(.quiz-legacy) .quick {
   display: grid; grid-template-columns: repeat(4, 1fr);
   margin-top: 26px; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule);
 }
-.quick button {
+html:not(.quiz-legacy) .quick button {
   position: relative; border: 0; background: none; cursor: pointer; padding: 16px 2px;
   font-family: inherit; font-size: 14px; font-weight: 600; letter-spacing: .6px; color: var(--ink);
   transition: background .15s;
 }
-.quick button:active { background: var(--surface-2); }
-.quick button + button::before {
+html:not(.quiz-legacy) .quick button:active { background: var(--surface-2); }
+html:not(.quiz-legacy) .quick button + button::before {
   content: ''; position: absolute; left: 0; top: 16px; bottom: 16px; width: 1px; background: var(--rule);
 }
 
 /* 题库列表：序号 + 名称 + 衬线题量，整行一条细线 */
-.bk-head { display: flex; align-items: baseline; gap: 10px; margin: 30px 0 12px; }
-.bk-head b { font-family: var(--serif); font-size: 17px; font-weight: 600; letter-spacing: .6px; }
-.bk-head span { margin-left: auto; font-size: 12px; color: var(--ink-3); }
-.bk-list { border-top: 1px solid var(--rule); }
-.bk { display: flex; align-items: center; gap: 4px; padding: 14px 0; border-bottom: 1px solid var(--rule); content-visibility: auto; contain-intrinsic-size: auto 76px; }
-.bk-main { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 12px; padding: 2px 0; cursor: pointer; }
-.bk-no { flex: 0 0 auto; width: 20px; font-family: var(--serif); font-size: 11px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
-.bk-txt { flex: 1; min-width: 0; }
-.bk-name { font-size: 15.5px; font-weight: 600; line-height: 1.45; color: var(--ink); overflow-wrap: anywhere; }
-.bk-meta { margin-top: 3px; font-size: 12px; color: var(--ink-3); }
-.bk-meta em { font-style: normal; color: var(--bad); }
-.bk-count {
+html:not(.quiz-legacy) .bk-head { display: flex; align-items: baseline; gap: 10px; margin: 30px 0 12px; }
+html:not(.quiz-legacy) .bk-head b { font-family: var(--serif); font-size: 17px; font-weight: 600; letter-spacing: .6px; }
+html:not(.quiz-legacy) .bk-head span { margin-left: auto; font-size: 12px; color: var(--ink-3); }
+html:not(.quiz-legacy) .bk-list { border-top: 1px solid var(--rule); }
+html:not(.quiz-legacy) .bk { display: flex; align-items: center; gap: 4px; padding: 14px 0; border-bottom: 1px solid var(--rule); content-visibility: auto; contain-intrinsic-size: auto 76px; }
+html:not(.quiz-legacy) .bk-main { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 12px; padding: 2px 0; cursor: pointer; }
+html:not(.quiz-legacy) .bk-no { flex: 0 0 auto; width: 20px; font-family: var(--serif); font-size: 11px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+html:not(.quiz-legacy) .bk-txt { flex: 1; min-width: 0; }
+html:not(.quiz-legacy) .bk-name { font-size: 15.5px; font-weight: 600; line-height: 1.45; color: var(--ink); overflow-wrap: anywhere; }
+html:not(.quiz-legacy) .bk-meta { margin-top: 3px; font-size: 12px; color: var(--ink-3); }
+html:not(.quiz-legacy) .bk-meta em { font-style: normal; color: var(--bad); }
+html:not(.quiz-legacy) .bk-count {
   flex: 0 0 auto; font-family: var(--serif); font-size: 20px; font-weight: 600;
   color: var(--ink); font-variant-numeric: tabular-nums; line-height: 1.2;
 }
-.bk-count small { font-family: var(--sans); font-size: 11px; font-weight: 500; color: var(--ink-3); margin-left: 2px; }
-.bk-go {
+html:not(.quiz-legacy) .bk-count small { font-family: var(--sans); font-size: 11px; font-weight: 500; color: var(--ink-3); margin-left: 2px; }
+html:not(.quiz-legacy) .bk-go {
   flex: 0 0 auto; border: 0; background: none; cursor: pointer; padding: 6px 4px; margin-left: 8px;
   font-family: inherit; font-size: 13px; color: var(--ink-2);
   text-decoration: underline; text-underline-offset: 4px; text-decoration-color: var(--rule-2);
 }
-.bk-menu {
+html:not(.quiz-legacy) .bk-menu {
   flex: 0 0 auto; width: 30px; height: 30px; border: 0; border-radius: 50%; background: none;
   display: flex; align-items: center; justify-content: center; color: var(--ink-3); cursor: pointer;
 }
-.bk-menu svg { width: 16px; height: 16px; display: block; }
-.bk-menu:active { background: var(--surface-2); }
-.bk-tag {
+html:not(.quiz-legacy) .bk-menu svg { width: 16px; height: 16px; display: block; }
+html:not(.quiz-legacy) .bk-menu:active { background: var(--surface-2); }
+html:not(.quiz-legacy) .bk-tag {
   display: inline-block; margin-left: 8px; padding: 0 5px; border: 1px solid var(--rule-2); border-radius: 2px;
   font-size: 10px; font-weight: 600; color: var(--ink-3); vertical-align: 2px; letter-spacing: 1px;
 }
-.bk.frozen .bk-name, .bk.frozen .bk-count { color: var(--ink-3); }
-.bk-more { margin-top: 16px; }
+html:not(.quiz-legacy) .bk.frozen .bk-name, html:not(.quiz-legacy) .bk.frozen .bk-count { color: var(--ink-3); }
+html:not(.quiz-legacy) .bk-more { margin-top: 16px; }
 
 /* ---------- 我的 ---------- */
-.me-top { padding-top: 10px; }
-.me-title { display: flex; align-items: baseline; gap: 10px; }
-.me-title b { font-family: var(--serif); font-size: 30px; font-weight: 600; letter-spacing: 1.5px; }
-.me-title span { margin-left: auto; font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
-.me-sub { margin-top: 6px; font-size: 13px; color: var(--ink-3); }
-.me-figs {
+html:not(.quiz-legacy) .me-top { padding-top: 10px; }
+html:not(.quiz-legacy) .me-title { display: flex; align-items: baseline; gap: 10px; }
+html:not(.quiz-legacy) .me-title b { font-family: var(--serif); font-size: 30px; font-weight: 600; letter-spacing: 1.5px; }
+html:not(.quiz-legacy) .me-title span { margin-left: auto; font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+html:not(.quiz-legacy) .me-sub { margin-top: 6px; font-size: 13px; color: var(--ink-3); }
+html:not(.quiz-legacy) .me-figs {
   display: grid; grid-template-columns: repeat(3, 1fr);
   margin-top: 22px; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule);
 }
-.me-figs > div { padding: 16px 0; min-width: 0; }
-.me-figs > div + div { border-left: 1px solid var(--rule); padding-left: 16px; }
-.me-figs b {
+html:not(.quiz-legacy) .me-figs > div { padding: 16px 0; min-width: 0; }
+html:not(.quiz-legacy) .me-figs > div + div { border-left: 1px solid var(--rule); padding-left: 16px; }
+html:not(.quiz-legacy) .me-figs b {
   display: block; font-family: var(--serif); font-size: 30px; font-weight: 600; line-height: 1.15;
   font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.me-figs span { display: block; margin-top: 5px; font-size: 12px; color: var(--ink-3); letter-spacing: .8px; }
-.me-list { margin-top: 28px; }
-.me-list-head { font-size: 11px; font-weight: 600; letter-spacing: .2em; color: var(--ink-3); }
-.me-row {
+html:not(.quiz-legacy) .me-figs span { display: block; margin-top: 5px; font-size: 12px; color: var(--ink-3); letter-spacing: .8px; }
+html:not(.quiz-legacy) .me-list { margin-top: 28px; }
+html:not(.quiz-legacy) .me-list-head { font-size: 11px; font-weight: 600; letter-spacing: .2em; color: var(--ink-3); }
+html:not(.quiz-legacy) .me-row {
   display: flex; align-items: center; gap: 12px; width: 100%;
   padding: 15px 0; border: 0; border-bottom: 1px solid var(--rule);
   background: none; cursor: pointer; text-align: left; font-family: inherit; color: var(--text);
   transition: background .15s;
 }
-.me-row:first-of-type { margin-top: 10px; border-top: 1px solid var(--rule); }
-.me-row:active { background: var(--surface-2); }
-.me-row > i {
+html:not(.quiz-legacy) .me-row:first-of-type { margin-top: 10px; border-top: 1px solid var(--rule); }
+html:not(.quiz-legacy) .me-row:active { background: var(--surface-2); }
+html:not(.quiz-legacy) .me-row > i {
   flex: 0 0 auto; width: 22px; font-family: var(--serif); font-style: normal;
   font-size: 11px; color: var(--ink-3); font-variant-numeric: tabular-nums;
 }
-.me-row-txt { flex: 1; min-width: 0; }
-.me-row-txt b { display: block; font-size: 15.5px; font-weight: 600; letter-spacing: .3px; }
-.me-row-txt small { display: block; margin-top: 3px; font-size: 12px; color: var(--ink-3); }
-.me-row > svg { flex: 0 0 auto; width: 16px; height: 16px; color: var(--ink-3); }
-.me-foot { margin-top: 24px; font-size: 12px; line-height: 1.8; color: var(--ink-3); }
+html:not(.quiz-legacy) .me-row-txt { flex: 1; min-width: 0; }
+html:not(.quiz-legacy) .me-row-txt b { display: block; font-size: 15.5px; font-weight: 600; letter-spacing: .3px; }
+html:not(.quiz-legacy) .me-row-txt small { display: block; margin-top: 3px; font-size: 12px; color: var(--ink-3); }
+html:not(.quiz-legacy) .me-row > svg { flex: 0 0 auto; width: 16px; height: 16px; color: var(--ink-3); }
+html:not(.quiz-legacy) .me-foot { margin-top: 24px; font-size: 12px; line-height: 1.8; color: var(--ink-3); }
 
 /* ---------- 弹窗：iOS 式文字按钮 + 细线分隔，不用色块 ---------- */
-.dlg-mask {
+html:not(.quiz-legacy) .dlg-mask {
   position: fixed; inset: 0; z-index: 120;
   display: flex; align-items: center; justify-content: center; padding: 24px 20px;
   background: rgba(20, 19, 17, .52);
   -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px);
   animation: dlg-fade .16s ease both;
 }
-.dlg-mask.out { animation: dlg-fade .14s ease reverse both; pointer-events: none; }
+html:not(.quiz-legacy) .dlg-mask.out { animation: dlg-fade .14s ease reverse both; pointer-events: none; }
 @keyframes dlg-fade { from { opacity: 0; } to { opacity: 1; } }
-.dlg {
+html:not(.quiz-legacy) .dlg {
   width: 100%; max-width: 330px; max-height: 82vh;
   display: flex; flex-direction: column;
   padding: 26px 24px 0;
@@ -1563,50 +1563,116 @@ body { font-family: var(--sans); background: var(--bg); color: var(--text); -web
   animation: dlg-pop .2s cubic-bezier(.2, .9, .3, 1.05) both;
 }
 @keyframes dlg-pop { from { opacity: 0; transform: translateY(12px) scale(.97); } to { opacity: 1; transform: none; } }
-.dlg-title {
+html:not(.quiz-legacy) .dlg-title {
   flex: 0 0 auto; font-family: var(--serif); font-size: 19px; font-weight: 600;
   line-height: 1.4; letter-spacing: .5px; text-align: center; overflow-wrap: anywhere;
 }
-.dlg-msg {
+html:not(.quiz-legacy) .dlg-msg {
   flex: 0 1 auto; min-height: 0; margin-top: 12px;
   font-size: 13.5px; line-height: 1.75; color: var(--ink-2);
   text-align: center; overflow-wrap: anywhere;
   overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
 }
-.dlg-msg.long { text-align: left; }
-.dlg-input {
+html:not(.quiz-legacy) .dlg-msg.long { text-align: left; }
+html:not(.quiz-legacy) .dlg-input {
   flex: 0 0 auto; margin-top: 18px; width: 100%; padding: 10px 2px;
   font-size: 16px; font-family: inherit; color: var(--text);
   background: transparent; border: 0; border-bottom: 1px solid var(--rule-2); border-radius: 0;
   outline: none; -webkit-appearance: none; appearance: none;
   transition: border-color .15s;
 }
-.dlg-input:focus { border-color: var(--accent); }
-.dlg-actions {
+html:not(.quiz-legacy) .dlg-input:focus { border-color: var(--accent); }
+html:not(.quiz-legacy) .dlg-actions {
   flex: 0 0 auto; display: flex; margin: 24px -24px 0;
   border-top: 1px solid var(--rule);
 }
-.dlg-btn {
+html:not(.quiz-legacy) .dlg-btn {
   flex: 1 1 0; min-width: 0; min-height: 50px; padding: 10px 8px;
   border: 0; border-radius: 0; background: none; cursor: pointer;
   font-size: 15px; font-weight: 500; font-family: inherit; color: var(--ink-3);
   transition: background .12s;
 }
-.dlg-btn + .dlg-btn { border-left: 1px solid var(--rule); }
-.dlg-btn:active { background: var(--surface-2); }
-.dlg-btn.primary { color: var(--ink); font-weight: 700; }
-.dlg-btn.danger { color: var(--bad); font-weight: 700; }
+html:not(.quiz-legacy) .dlg-btn + .dlg-btn { border-left: 1px solid var(--rule); }
+html:not(.quiz-legacy) .dlg-btn:active { background: var(--surface-2); }
+html:not(.quiz-legacy) .dlg-btn.primary { color: var(--ink); font-weight: 700; }
+html:not(.quiz-legacy) .dlg-btn.danger { color: var(--bad); font-weight: 700; }
 
 @media (max-width: 360px) {
-  .figure { font-size: 50px; }
-  .dl-title { font-size: 21px; }
-  .quick button { font-size: 13px; letter-spacing: 0; }
-  .me-figs b { font-size: 26px; }
-  .dlg { padding: 24px 20px 0; }
-  .dlg-actions { margin: 22px -20px 0; }
+  html:not(.quiz-legacy) .figure { font-size: 50px; }
+  html:not(.quiz-legacy) .dl-title { font-size: 21px; }
+  html:not(.quiz-legacy) .quick button { font-size: 13px; letter-spacing: 0; }
+  html:not(.quiz-legacy) .me-figs b { font-size: 26px; }
+  html:not(.quiz-legacy) .dlg { padding: 24px 20px 0; }
+  html:not(.quiz-legacy) .dlg-actions { margin: 22px -20px 0; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .dlg-mask, .dlg { animation: none; }
+  html:not(.quiz-legacy) .dlg-mask, html:not(.quiz-legacy) .dlg { animation: none; }
+}
+
+/* ==========================================================================
+   ⑨ 答题流程（#/quiz、#/quiz-sheet、#/quiz-result）保持 v1.12.0 原样
+   --------------------------------------------------------------------------
+   ⑧ 整段用 html:not(.quiz-legacy) 限定，答题三页完全不受新设计语言影响；
+   这里只补回 v1.12.0 的弹窗样式（⑧ 里的弹窗规则同样被限定在非答题页）。
+   ========================================================================== */
+html.quiz-legacy .dlg-mask {
+  position: fixed; inset: 0; z-index: 120;
+  display: flex; align-items: center; justify-content: center;
+  padding: 24px 20px;
+  background: rgba(8, 12, 24, .56);
+  -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
+  animation: dlg-fade .16s ease both;
+}
+html.quiz-legacy .dlg-mask.out { animation: dlg-fade .14s ease reverse both; pointer-events: none; }
+html.quiz-legacy .dlg {
+  width: 100%; max-width: 340px; max-height: 82vh;
+  display: flex; flex-direction: column;
+  padding: 22px 20px 16px;
+  background: var(--card); color: var(--text);
+  border: 1px solid var(--glass-line); border-radius: 22px;
+  box-shadow: 0 26px 64px rgba(8, 14, 34, .34), 0 4px 14px rgba(8, 14, 34, .12);
+  animation: dlg-pop .2s cubic-bezier(.2, .9, .3, 1.08) both;
+}
+html.quiz-legacy .dlg-title { flex: 0 0 auto; font-size: 17px; font-weight: 700; line-height: 1.4; text-align: center; overflow-wrap: anywhere; }
+html.quiz-legacy .dlg-msg {
+  flex: 0 1 auto; min-height: 0;
+  margin-top: 8px; font-size: 14px; line-height: 1.65; color: var(--exp-text);
+  text-align: center; overflow-wrap: anywhere;
+  overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+}
+html.quiz-legacy .dlg-msg.long { text-align: left; font-size: 13.5px; }
+html.quiz-legacy .dlg-input {
+  margin-top: 14px; width: 100%; padding: 12px 14px;
+  font-size: 15px; font-family: inherit; color: var(--text);
+  background: var(--surface-2); border: 1.5px solid var(--line); border-radius: 12px;
+  outline: none; -webkit-appearance: none; appearance: none;
+  transition: border-color .15s, box-shadow .15s, background-color .15s;
+}
+html.quiz-legacy .dlg-input:focus { background: var(--card); border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-glow); }
+html.quiz-legacy .dlg-actions { flex: 0 0 auto; display: flex; gap: 10px; margin-top: 20px; }
+html.quiz-legacy .dlg-btn {
+  flex: 1 1 0; min-width: 0; min-height: 46px; padding: 10px 12px;
+  border: 1px solid var(--line); border-radius: 14px;
+  background: var(--surface-2); color: var(--text);
+  font-size: 15px; font-weight: 600; font-family: inherit; cursor: pointer;
+  transition: transform .08s ease, opacity .15s, box-shadow .15s;
+}
+html.quiz-legacy .dlg-btn:active { transform: scale(.97); }
+html.quiz-legacy .dlg-btn.primary {
+  background: var(--grad-primary); border-color: transparent; color: var(--on-primary);
+  box-shadow: 0 6px 16px var(--primary-glow);
+}
+html.quiz-legacy .dlg-btn.danger {
+  background: var(--bad); border-color: transparent; color: #fff;
+  box-shadow: 0 6px 16px rgba(239, 68, 68, .3);
+}
+@media (max-width: 360px) {
+  html.quiz-legacy .dlg { padding: 20px 16px 14px; border-radius: 20px; }
+  html.quiz-legacy .dlg-title { font-size: 16px; }
+  html.quiz-legacy .dlg-btn { min-height: 44px; font-size: 14.5px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html.quiz-legacy .dlg-mask, html.quiz-legacy .dlg { animation: none; }
 }
 
 </style>
@@ -6681,6 +6747,10 @@ const App = (() => {
   function render() {
     const { path, params } = parseHash();
     clearExamTimer();   // 离开答题页就停掉倒计时，避免计时器写已移除的 DOM
+    /* 答题三页（答题 / 答题卡 / 结算）保持 v1.12.0 原样，不套用纸墨设计语言：
+       css/style.css 里 ⑧ 整段都带 html:not(.quiz-legacy) 限定，⑨ 补回旧弹窗样式。 */
+    document.documentElement.classList.toggle('quiz-legacy',
+      path === 'quiz' || path === 'quiz-sheet' || path === 'quiz-result');
     const page = routes[path] || pageHome;
     const tabs = ['home', 'quiz-setup', 'wrong', 'stats', 'me'];
     const active = tabs.includes(path) ? path

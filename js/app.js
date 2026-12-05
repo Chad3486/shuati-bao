@@ -184,6 +184,10 @@ const App = (() => {
   function render() {
     const { path, params } = parseHash();
     clearExamTimer();   // 离开答题页就停掉倒计时，避免计时器写已移除的 DOM
+    /* 答题三页（答题 / 答题卡 / 结算）保持 v1.12.0 原样，不套用纸墨设计语言：
+       css/style.css 里 ⑧ 整段都带 html:not(.quiz-legacy) 限定，⑨ 补回旧弹窗样式。 */
+    document.documentElement.classList.toggle('quiz-legacy',
+      path === 'quiz' || path === 'quiz-sheet' || path === 'quiz-result');
     const page = routes[path] || pageHome;
     const tabs = ['home', 'quiz-setup', 'wrong', 'stats', 'me'];
     const active = tabs.includes(path) ? path
