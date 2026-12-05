@@ -1724,51 +1724,31 @@ const DB = (() => {
      上万题的库用 getAll 会一次构造上万个对象（几 MB），手机上就是一次明显的卡顿/GC。 */
 
   /** 缺答案题数：游标逐条数，内存 O(1) */
-  function noAnswerCount(bankId) {
-    return new Promise((resolve, reject) => {
-      let n = 0;
-      const req = tx('questions').index('bankId').openCursor(IDBKeyRange.only(bankId));
-      req.onsuccess = (e) => {
-        const cur = e.target.result;
-        if (!cur) return resolve(n);
-        if (!cur.value || !cur.value.answer) n++;
-        cur.continue();
-      };
-      req.onerror = () => reject(req.error);
-    });
+  /* 缺答案数：用 getAll 一次性取回这个库（浏览器原生批量读，比逐条游标快好几倍），
+     只数不存，函数返回后这些对象立刻可回收，内存不会因为一万题而鼓起来。 */
+  async function noAnswerCount(bankId) {
+    const rows = await promisify(tx('questions').index('bankId').getAll(IDBKeyRange.only(bankId)));
+    let n = 0;
+    for (let i = 0; i < rows.length; i++) if (!rows[i] || !rows[i].answer) n++;
+    return n;
   }
 
   /** 只取题目 id：openKeyCursor 不解码整条记录，一万题也只有几百 KB 字符串 */
-  function idsByBank(bankId) {
-    return new Promise((resolve, reject) => {
-      const out = [];
-      const req = tx('questions').index('bankId').openKeyCursor(IDBKeyRange.only(bankId));
-      req.onsuccess = (e) => {
-        const cur = e.target.result;
-        if (!cur) return resolve(out);
-        out.push(cur.primaryKey);
-        cur.continue();
-      };
-      req.onerror = () => reject(req.error);
-    });
+  async function idsByBank(bankId) {
+    return promisify(tx('questions').index('bankId').getAllKeys(IDBKeyRange.only(bankId)));
   }
 
   /** 投影读：只保留指定字段（章节统计只要 id/bankId/secIdx，不必带题干和解析） */
-  function pickByBank(bankId, keys) {
-    return new Promise((resolve, reject) => {
-      const out = [];
-      const req = tx('questions').index('bankId').openCursor(IDBKeyRange.only(bankId));
-      req.onsuccess = (e) => {
-        const cur = e.target.result;
-        if (!cur) return resolve(out);
-        const q = cur.value || {};
-        const o = { id: q.id };
-        for (const k of keys) o[k] = q[k];
-        out.push(o);
-        cur.continue();
-      };
-      req.onerror = () => reject(req.error);
-    });
+  async function pickByBank(bankId, keys) {
+    const rows = await promisify(tx('questions').index('bankId').getAll(IDBKeyRange.only(bankId)));
+    const out = new Array(rows.length);
+    for (let i = 0; i < rows.length; i++) {
+      const q = rows[i] || {};
+      const o = { id: q.id };
+      for (const k of keys) o[k] = q[k];
+      out[i] = o;
+    }
+    return out;
   }
 
   /* ---- records ---- */
@@ -1778,6 +1758,18 @@ const DB = (() => {
   }
   async function recordsAll() {
     return promisify(tx('records').getAll());
+  }
+  /* 某个题库的「每题最近一次作答」：走 bankId 索引只读这个库的记录，
+     不像 latestByQuestion 那样把全部记录读进内存（练了几万题时差别很大）。 */
+  async function latestByBank(bankId) {
+    const rows = await promisify(tx('records').index('bankId').getAll(IDBKeyRange.only(bankId)));
+    const out = {};
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i];
+      const p = out[r.questionId];
+      if (!p || (r.time || 0) > p.time) out[r.questionId] = { correct: !!r.correct, time: r.time || 0 };
+    }
+    return out;
   }
 
   /* ---- 回收站（存 meta，简单可靠；删除的题目可恢复/彻底删除） ---- */
@@ -1887,7 +1879,7 @@ const DB = (() => {
     return { total: recs.length, correct, wrong: recs.length - correct, byDay };
   }
 
-  const idbApi = { open, metaGet, metaSet, bankAdd, bankList, bankGet, bankDelete, bankRename, bankUpdateCount, questionAddMany, questionsByBank, noAnswerCount, idsByBank, pickByBank, questionPut, questionGet, questionDelete, recordAdd, recordsAll, latestByQuestion, wrongQuestions, stats, clearRecords, uid, starIds, starToggle, starQuestions, recycleList, recycleAdd, recycleRemove, recycleRestore, recycleClear };
+  const idbApi = { open, metaGet, metaSet, bankAdd, bankList, bankGet, bankDelete, bankRename, bankUpdateCount, questionAddMany, questionsByBank, noAnswerCount, idsByBank, pickByBank, questionPut, questionGet, questionDelete, recordAdd, recordsAll, latestByBank, latestByQuestion, wrongQuestions, stats, clearRecords, uid, starIds, starToggle, starQuestions, recycleList, recycleAdd, recycleRemove, recycleRestore, recycleClear };
 
   /* ========== 降级存储：IndexedDB 被禁用（预览沙箱 / 内嵌页 / 部分 WebView）时自动接管
      优先用 localStorage 持久化；连 localStorage 也不可用（不透明源）时退化为纯内存，保证页面能打开可用 ========== */
@@ -1935,6 +1927,15 @@ const DB = (() => {
       async questionsByBank(bankId) { return data.questions.filter(q => q.bankId === bankId); },
       async noAnswerCount(bankId) { let n = 0; for (const q of data.questions) if (q.bankId === bankId && !q.answer) n++; return n; },
       async idsByBank(bankId) { return data.questions.filter(q => q.bankId === bankId).map(q => q.id); },
+      async latestByBank(bankId) {
+        const out = {};
+        for (const r of data.records) {
+          if (r.bankId !== bankId) continue;
+          const p = out[r.questionId];
+          if (!p || (r.time || 0) > p.time) out[r.questionId] = { correct: !!r.correct, time: r.time || 0 };
+        }
+        return out;
+      },
       async pickByBank(bankId, keys) {
         const out = [];
         for (const q of data.questions) {
@@ -8329,7 +8330,7 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
     const groupsBySec = new Map(groups.map(g => [String(g.sec), g]));
 
     // ---- 作答状态（错题 / 未答 / 答对）与收藏，供筛选 ----
-    const latest = await DB.latestByQuestion();
+    const latest = await DB.latestByBank(bankId);   // 只读这个库的记录，不扫全表
     const starSet = new Set(await DB.starIds());
     const stateOf = q => { const r = latest[q.id]; return r ? (r.correct ? 'done' : 'wrong') : 'todo'; };
 
@@ -11067,9 +11068,12 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
         <button class="btn primary big" onclick="App.navigate('#/quiz-setup')">去练习</button>`;
       return;
     }
-    const { banks, questions } = await allBanksQuestions();
+    /* 笔记通常就几十条，按题号单取即可：不再为了一页笔记把一万题全读出来 */
+    const banks = await DB.bankList();
     const bankName = new Map(banks.map(b => [b.id, b.name]));
-    const qMap = new Map(questions.map(q => [q.id, q]));
+    const picked = await Promise.all(entries.map(([qid]) => DB.questionGet(qid)));
+    const qMap = new Map();
+    entries.forEach(([qid], i) => { if (picked[i]) qMap.set(qid, picked[i]); });
     const live = entries.filter(([qid]) => qMap.has(qid));
     $view().innerHTML = live.length ? `
       <div class="muted small" style="margin-bottom:10px">共 ${live.length} 条笔记，点任意一条回到那道题</div>
@@ -11310,6 +11314,27 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
     </div>`;
   }
 
+  /* 统计页：先把「数字类」的卡一次性画出来（记录 + 题库元数据就够），
+     章节表格随后一个库一个库地读、一个库一个库地算，不再让一万题挡在首帧前面。 */
+  function statsNextCard(rec, wrongCount) {
+    return `<section class="card study-next" id="study-next">
+        ${rec ? `
+          <div class="section-kicker">${rec.sampleLow ? '先补测再判断' : rec.estimated < 60 ? '推荐优先巩固' : '推荐继续练习'}</div>
+          <div class="next-title">${escapeHtml(rec.title)}</div>
+          <div class="next-meta">${escapeHtml(rec.bank)} · 答对 ${rec.correct}/${rec.total} 题 · 估算掌握 ${rec.estimated}%</div>
+          <div class="next-reason">${rec.sampleLow ? `目前只有 ${rec.total} 题记录，先补测，不直接判定薄弱。` : '按正确率、样本量、答错次数和最近练习综合推荐。'}</div>
+          <div class="next-actions">
+            <button class="btn primary" id="practice-weakest" data-bank="${rec.bankId}" data-sec="${escapeHtml(rec.secIdx)}">${rec.sampleLow ? '补测这一章' : rec.estimated < 60 ? '练推荐章节' : '继续巩固'}</button>
+            <button class="btn ghost" onclick="App.wrongRedo()" ${wrongCount ? '' : 'disabled'}>${wrongCount ? `错题重做（${wrongCount}）` : '暂无错题'}</button>
+          </div>`
+        : `
+          <div class="section-kicker">推荐下一步</div>
+          <div class="next-title">先完成一次练习</div>
+          <div class="next-meta">有了作答记录后，这里会自动推荐需要巩固或补测的章节。</div>
+          <div class="next-actions"><button class="btn primary" onclick="App.navigate('#/quiz-setup')">去练习</button></div>`}
+      </section>`;
+  }
+
   async function pageStats() {
     topbar('学习统计');
     /* 记录、练习历史和题库并行读取；统计页不再串行等待。 */
@@ -11323,21 +11348,9 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
     const acc = s.total ? Math.round(s.correct / s.total * 100) : 0;
     const wrongCount = summary.wrongCount;
     const histCount = hist.length;
+    const view = $view();
 
-    /* ---- 章节正确率：题目 → 章节 → 最近一次作答（薄弱章节置顶） ---- */
-    const bankQuestions = await Promise.all(banks.map(b => DB.questionsByBank(b.id)));
-    const allQ = bankQuestions.flat();
-    const latest = summary.latest;
-    const rows = StatsModel.chapterRows(latest, banks, allQ, { globalAcc: acc });
-    const recommendation = rows[0] || null;
-    const weakCount = rows.filter(r => !r.sampleLow && r.acc < 60).length;
-    let onlyWeak = false;
-    const LIMIT = 6;
-
-    /* 能力估分：命中缓存就立刻出卡；没缓存先画「计算中」，让页面先出来再算 */
-    const cachedEst = (s.total && abilityCache && abilityCache.key === abilityKey(allQ, hist)) ? abilityCache.est : null;
-
-    $view().innerHTML = `
+    view.innerHTML = `
       <section class="card stats-overview">
         <div class="overview-ring" style="--acc:${acc}" role="img" aria-label="总体正确率 ${acc}%">
           <div><b>${acc}%</b><span>正确率</span></div>
@@ -11353,21 +11366,10 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
         </div>
       </section>
 
-      <section class="card study-next">
-        ${recommendation ? `
-          <div class="section-kicker">${recommendation.sampleLow ? '先补测再判断' : recommendation.estimated < 60 ? '推荐优先巩固' : '推荐继续练习'}</div>
-          <div class="next-title">${escapeHtml(recommendation.title)}</div>
-          <div class="next-meta">${escapeHtml(recommendation.bank)} · 答对 ${recommendation.correct}/${recommendation.total} 题 · 估算掌握 ${recommendation.estimated}%</div>
-          <div class="next-reason">${recommendation.sampleLow ? `目前只有 ${recommendation.total} 题记录，先补测，不直接判定薄弱。` : '按正确率、样本量、答错次数和最近练习综合推荐。'}</div>
-          <div class="next-actions">
-            <button class="btn primary" id="practice-weakest" data-bank="${recommendation.bankId}" data-sec="${escapeHtml(recommendation.secIdx)}">${recommendation.sampleLow ? '补测这一章' : recommendation.estimated < 60 ? '练推荐章节' : '继续巩固'}</button>
-            <button class="btn ghost" onclick="App.wrongRedo()" ${wrongCount ? '' : 'disabled'}>${wrongCount ? `错题重做（${wrongCount}）` : '暂无错题'}</button>
-          </div>`
-        : `
-          <div class="section-kicker">推荐下一步</div>
-          <div class="next-title">先完成一次练习</div>
-          <div class="next-meta">有了作答记录后，这里会自动推荐需要巩固或补测的章节。</div>
-          <div class="next-actions"><button class="btn primary" onclick="App.navigate('#/quiz-setup')">去练习</button></div>`}
+      <section class="card study-next" id="study-next">
+        <div class="section-kicker">推荐下一步</div>
+        <div class="next-title">正在统计章节…</div>
+        <div class="next-meta">题目多的账号要扫一遍题库，通常一秒内完成。</div>
       </section>
 
       <section class="card week-card">
@@ -11382,16 +11384,9 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
         <div class="week-note">${weekSummary.total ? `这一周答对 ${weekSummary.correct} 题；空白日期表示没有练习。` : '近 7 天还没有练习，今天从推荐章节开始。'}</div>
       </section>
 
-      <section class="card chapter-stats-card">
-        <div class="stats-section-head"><b>章节掌握</b><span>${weakCount} 个薄弱章节</span></div>
-        ${rows.length ? `
-        <div class="chips stats-filter" id="sec-filter">
-          <button class="chip on" data-v="all">全部（${rows.length}）</button>
-          <button class="chip" data-v="weak">薄弱 &lt;60%（${weakCount}）</button>
-        </div>
-        <div id="sec-acc-list"></div>
-        <button class="btn ghost" id="sec-more" style="display:none;margin-top:8px"></button>`
-        : '<div class="stats-empty">还没有章节数据，练几道题后就能看到掌握情况。</div>'}
+      <section class="card chapter-stats-card" id="chapter-card">
+        <div class="stats-section-head"><b>章节掌握</b><span>统计中</span></div>
+        <div class="stats-empty" id="chapter-loading">正在读题库…</div>
       </section>
 
       <section class="card recent-card">
@@ -11407,7 +11402,7 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
       <details class="card trend-card stats-more">
         <summary><b>更多分析</b><span>能力估分 · 近 14 日趋势</span><i>›</i></summary>
         <div class="trend-body">
-          <div id="ability-card">${abilityCardHtml(cachedEst, s.total)}</div>
+          <div id="ability-card">${abilityCardHtml(null, s.total)}</div>
           <section><div class="trend-title">近 14 日答题量</div>
           ${days.length ? `<div class="chart">
             ${days.map(([d, v]) => `<div class="col" title="${d}：${v.total} 题">
@@ -11428,15 +11423,65 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
         </div>
       </details>`;
 
-    $view().querySelectorAll('[data-hid]').forEach(el => {
+    view.querySelectorAll('[data-hid]').forEach(el => {
       el.onclick = () => navigate('#/history/' + el.dataset.hid);
     });
     const allHistory = document.getElementById('all-history');
     if (allHistory) allHistory.onclick = () => navigate('#/history');
-    const weakBtn = document.getElementById('practice-weakest');
-    if (weakBtn && recommendation) weakBtn.onclick = () => practiceSection(weakBtn.dataset.bank, weakBtn.dataset.sec);
 
-    /* 首帧之后再算估分（80~200ms 的大题库计算不挡页面渲染） */
+    /* ---- 章节正确率：题目 → 章节 → 最近一次作答（薄弱章节置顶） ----
+       只投影 id / bankId / secIdx / type / answer，一个库读完让一帧，
+       首屏不再被「把全部题目读进内存」卡住。 */
+    const allQ = [];
+    let read = 0, since = performance.now();
+    for (const b of banks) {
+      if (!document.getElementById('chapter-card')) return;
+      try {
+        const part = await DB.pickByBank(b.id, ['id', 'bankId', 'secIdx']);
+        for (const q of part) allQ.push(q);
+      } catch (e) { console.error('[stats] 读题库失败', e); }
+      read++;
+      const tip = document.getElementById('chapter-loading');
+      if (tip) tip.textContent = `正在读题库… ${read}/${banks.length}`;
+      /* 只有真的花了时间才让帧：设备快就一口气算完，慢设备也不会超过一帧不动 */
+      if (performance.now() - since > 12) { await nextPaint(); since = performance.now(); }
+    }
+    if (!document.getElementById('chapter-card')) return;
+
+    const latest = summary.latest;
+    const rows = StatsModel.chapterRows(latest, banks, allQ, { globalAcc: acc });
+    const recommendation = rows[0] || null;
+    const weakCount = rows.filter(r => !r.sampleLow && r.acc < 60).length;
+    let onlyWeak = false;
+    const LIMIT = 6;
+
+    /* 推荐卡（原来在首帧里，现在等章节算完再替换占位） */
+    const nextEl = document.getElementById('study-next');
+    if (nextEl) {
+      nextEl.outerHTML = statsNextCard(recommendation, wrongCount);
+      const weakBtn = document.getElementById('practice-weakest');
+      if (weakBtn && recommendation) weakBtn.onclick = () => practiceSection(weakBtn.dataset.bank, weakBtn.dataset.sec);
+    }
+
+    /* 章节卡骨架 */
+    const card = document.getElementById('chapter-card');
+    if (card) {
+      card.innerHTML = `
+        <div class="stats-section-head"><b>章节掌握</b><span>${weakCount} 个薄弱章节</span></div>
+        ${rows.length ? `
+        <div class="chips stats-filter" id="sec-filter">
+          <button class="chip on" data-v="all">全部（${rows.length}）</button>
+          <button class="chip" data-v="weak">薄弱 &lt;60%（${weakCount}）</button>
+        </div>
+        <div id="sec-acc-list"></div>
+        <button class="btn ghost" id="sec-more" style="display:none;margin-top:8px"></button>`
+        : '<div class="stats-empty">还没有章节数据，练几道题后就能看到掌握情况。</div>'}`;
+    }
+
+    /* 能力估分：命中缓存就立刻出卡；没缓存先画「计算中」，让页面先出来再算 */
+    const cachedEst = (s.total && abilityCache && abilityCache.key === abilityKey(allQ, hist)) ? abilityCache.est : null;
+    const abilityEl = document.getElementById('ability-card');
+    if (abilityEl && cachedEst) abilityEl.innerHTML = abilityCardHtml(cachedEst, s.total);
     if (!cachedEst && s.total > 0) {
       setTimeout(async () => {
         const el = document.getElementById('ability-card');
@@ -11837,6 +11882,17 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
   function escapeHtml(s) {
     return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   }
+  /* 让浏览器真的画出这一帧再继续（requestIdleCallback 在没有空闲时会等到 timeout，
+     一万题那种长任务里反而拖慢；这里用 rAF + 60ms 兜底，最坏也就多等一帧） */
+  function nextPaint() {
+    return new Promise((resolve) => {
+      let done = false;
+      const fin = () => { if (!done) { done = true; resolve(); } };
+      if (window.requestAnimationFrame) window.requestAnimationFrame(() => setTimeout(fin, 0));
+      setTimeout(fin, 60);
+    });
+  }
+
   /* 日期格式化：不用 toLocaleDateString —— 它在 Android WebView 上每次要走 ICU，
      首页十几张卡加起来能有几十毫秒（列表卡顿的来源之一）。 */
   function fmtDate(ts) {
@@ -12051,7 +12107,18 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
 
   async function abilityCompute(questionsArg, histArg) {
     const banks = questionsArg ? null : (await DB.bankList());
-    const questions = questionsArg || (await allBanksQuestions()).questions;
+    let questions;
+    if (questionsArg) {
+      questions = questionsArg;
+      /* 统计页为了省内存只投影了 id/bankId/secIdx，估分还要题型，
+         缺了就在真正要算的时候补读一次（结果有缓存，不会每次都补）。 */
+      if (questions.length && questions[0].type === undefined) {
+        const full = await Promise.all((banks || await DB.bankList()).map(b => DB.pickByBank(b.id, ['id', 'bankId', 'secIdx', 'type'])));
+        questions = full.flat();
+      }
+    } else {
+      questions = (await allBanksQuestions()).questions;
+    }
     const hist = histArg || await historyList();
     const key = abilityKey(questions, hist);
     if (abilityCache && abilityCache.key === key) return { est: abilityCache.est, questions, banks };
@@ -12392,34 +12459,102 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
     document.body.appendChild(mask);
   }
 
+  /* 每日一练：先立骨架（题库名、设置按钮立刻可点），再逐库把「今天这几题」补上。
+     一万题的手机上，原来要等全部题目从库里读出来才出页面，这就是那一下卡；
+     现在整页立刻出现，数字一个个填进来，主线程每库之间让一帧。 */
   async function pageDaily() {
     topbar('每日一练', '#/home');
-    const { banks, questions } = await allBanksQuestions();
-    if (!questions.length) {
-      $view().innerHTML = `<div class="empty" style="padding:40px 0">还没有题库<br><span class="muted small">先导入一份题库，明天就有题可练</span></div>
+    const view = $view();
+    const allBanks = await DB.bankList();
+    if (!allBanks.length) {
+      view.innerHTML = `<div class="empty" style="padding:40px 0">还没有题库<br><span class="muted small">先导入一份题库，明天就有题可练</span></div>
         <button class="btn primary big" onclick="App.navigate('#/import')">去导入</button>`;
       return;
     }
-    const hist = await historyList();
-    const rows = await dailyOverview(banks, questions, hist);
-    if (!rows.length) {
-      $view().innerHTML = `<div class="empty" style="padding:40px 0">题库里还没有带答案的题<br><span class="muted small">补上答案就能生成每日一练</span></div>`;
-      return;
-    }
-    const doneCount = rows.filter(r => r.meta.done).length;
-    const dcfg0 = await dailyCfg();
-    for (const r of rows) r.cfg = await dailyPlanCfg(r.bank.id);
-    $view().innerHTML = `
+    const banks = allBanks.filter(b => !b.frozen);
+    const [map, hist, dcfg0] = await Promise.all([dailyBanksMap(), historyList(), dailyCfg()]);
+    const today = todayKey();
+    const alive = () => view.isConnected && !!view.querySelector('.daily-overview');
+
+    /* 先按「缓存里已知的今日完成状态 + 题量」排一次，行顺序基本就是最终顺序 */
+    const order = banks.map(b => {
+      const s0 = map[b.id];
+      const done = !!(s0 && s0.date === today && s0.done);
+      return { bank: b, done };
+    }).sort((a, b) => (a.done ? 1 : 0) - (b.done ? 1 : 0) || (b.bank.count || 0) - (a.bank.count || 0));
+    const done0 = order.filter(o => o.done).length;
+
+    view.innerHTML = `
       <div class="daily-overview">
         <div class="daily-overview-main">
-          <div><span>今日练习</span><b>${doneCount}<small> / ${rows.length}</small></b></div>
-          <strong>${doneCount === rows.length ? '今日全部完成' : `还剩 ${rows.length - doneCount} 个题库`}</strong>
+          <div><span>今日练习</span><b><i id="daily-done">${done0}</i><small> / ${order.length}</small></b></div>
+          <strong id="daily-left">${done0 === order.length ? '今日全部完成' : `还剩 ${order.length - done0} 个题库`}</strong>
         </div>
-        <div class="daily-overview-bar"><i style="width:${Math.round(doneCount * 100 / rows.length)}%"></i></div>
+        <div class="daily-overview-bar"><i id="daily-bar" style="width:${Math.round(done0 * 100 / Math.max(1, order.length))}%"></i></div>
         <p>默认每库 ${dcfg0.size} 题 · 错 ${dcfg0.quota.wrong} / 新 ${dcfg0.quota.fresh} / 复 ${dcfg0.quota.review}。点右侧设置可单独调整题量、配比和章节。</p>
       </div>
-      ${rows.map(({ bank, meta, streak, cfg }) => `
-      <div class="card daily-bank-card${meta.done ? ' done' : ''}">
+      ${order.map(({ bank }) => `
+      <div class="card daily-bank-card pending" data-row="${bank.id}">
+        <div class="daily-bank-head">
+          <b>${escapeHtml(bank.name)}</b>
+          <button class="daily-cfg" data-cfg="${bank.id}" title="这个题库的每日一练设置" aria-label="设置 ${escapeHtml(bank.name)} 的每日一练">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.83 2.83-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.03 1.56V21h-4v-.08A1.7 1.7 0 0 0 9 19.37a1.7 1.7 0 0 0-1.88.34l-.06.06-2.83-2.83.06-.06A1.7 1.7 0 0 0 4.63 15 1.7 1.7 0 0 0 3.08 14H3v-4h.08A1.7 1.7 0 0 0 4.63 9a1.7 1.7 0 0 0-.34-1.88l-.06-.06 2.83-2.83.06.06A1.7 1.7 0 0 0 9 4.63h.01A1.7 1.7 0 0 0 10 3.08V3h4v.08A1.7 1.7 0 0 0 15 4.63a1.7 1.7 0 0 0 1.88-.34l.06-.06 2.83 2.83-.06.06A1.7 1.7 0 0 0 19.37 9v.01A1.7 1.7 0 0 0 20.92 10H21v4h-.08A1.7 1.7 0 0 0 19.4 15z"></path></svg>
+          </button>
+        </div>
+        <div class="daily-bank-tags"><span>连续 — 天</span><span>…</span></div>
+        <div class="daily-bank-meta">正在统计这个题库…</div>
+      </div>`).join('')}`;
+
+    view.querySelectorAll('button[data-cfg]').forEach(btn => {
+      btn.onclick = async (ev) => { ev.stopPropagation(); await openDailyCfg(btn.dataset.cfg); };
+    });
+
+    let doneCount = done0, totalRows = order.length;
+    const syncOverview = () => {
+      const d = view.querySelector('#daily-done'), left = view.querySelector('#daily-left'), bar = view.querySelector('#daily-bar');
+      if (!d || !left || !bar) return;
+      d.textContent = doneCount;
+      left.textContent = doneCount >= totalRows ? '今日全部完成' : `还剩 ${totalRows - doneCount} 个题库`;
+      bar.style.width = Math.round(doneCount * 100 / Math.max(1, totalRows)) + '%';
+    };
+
+    /* 一个库一个库地算：只取这个库的轻量字段，算完立刻画（攒够 12ms 才让帧） */
+    let since = performance.now();
+    for (const { bank } of order) {
+      if (!alive()) return;
+      const row = view.querySelector(`.daily-bank-card[data-row="${bank.id}"]`);
+      if (!row) continue;
+      let out = null;
+      try {
+        const light = await DB.pickByBank(bank.id, ['id', 'answer', 'secIdx']);
+        const qs = light.filter(q => q.answer);
+        if (qs.length) {
+          const latest = await DB.latestByBank(bank.id);
+          const meta = await planForBank(bank.id, qs, latest, map);
+          const ids = new Set(light.map(q => q.id));
+          let streak = { days: 0, todayDone: false };
+          try { streak = bankStreak(hist || [], { get: (qid) => (ids.has(qid) ? bank.id : undefined) }, bank.id, today); } catch (e) { console.error('[daily] streak', e); }
+          const cfg = await dailyPlanCfg(bank.id);
+          out = { bank, meta, streak, cfg };
+        }
+      } catch (e) {
+        console.error('[daily] row', e);
+      }
+      if (!alive()) return;
+      if (!out) {
+        /* 这个库没有带答案的题：与旧版一致，直接不列出来 */
+        row.remove();
+        totalRows--;
+        syncOverview();
+        continue;
+      }
+      const { meta, streak, cfg } = out;
+      if (meta.done && !order.find(o => o.bank.id === bank.id).done) doneCount++;
+      else if (!meta.done && order.find(o => o.bank.id === bank.id).done) doneCount--;
+      order.find(o => o.bank.id === bank.id).done = !!meta.done;
+      row.classList.remove('pending');
+      row.classList.toggle('done', !!meta.done);
+      row.innerHTML = `
         <div class="daily-bank-head">
           <b>${escapeHtml(bank.name)}</b>
           <button class="daily-cfg" data-cfg="${bank.id}" title="这个题库的每日一练设置" aria-label="设置 ${escapeHtml(bank.name)} 的每日一练">
@@ -12433,23 +12568,29 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
         <div class="daily-bank-bottom">
           <div class="daily-bank-progress"><i style="width:${meta.done ? 100 : 0}%"></i></div>
           <button class="btn ${meta.done ? 'ghost' : 'primary'}" data-go="${bank.id}" data-again="${meta.done ? 1 : 0}">${meta.done ? '再来一组' : '开始练习'}</button>
-        </div>
-      </div>`).join('')}`;
-    $view().querySelectorAll('button[data-go]').forEach(btn => {
-      btn.onclick = () => startDaily(btn.dataset.go, btn.dataset.again === '1');
-    });
-    $view().querySelectorAll('button[data-cfg]').forEach(btn => {
-      btn.onclick = async (ev) => { ev.stopPropagation(); await openDailyCfg(btn.dataset.cfg); };
-    });
+        </div>`;
+      row.querySelector('button[data-go]').onclick = () => startDaily(bank.id, !!meta.done);
+      row.querySelector('button[data-cfg]').onclick = async (ev) => { ev.stopPropagation(); await openDailyCfg(bank.id); };
+      syncOverview();
+      if (performance.now() - since > 12) { await nextPaint(); since = performance.now(); }
+    }
+
+    /* 全部算完后按「未完成在前」重排一次，顺序与旧版一致 */
+    if (!alive()) return;
+    [...order].sort((a, b) => (a.done ? 1 : 0) - (b.done ? 1 : 0) || (b.bank.count || 0) - (a.bank.count || 0))
+      .forEach(({ bank }) => {
+        const row = view.querySelector(`.daily-bank-card[data-row="${bank.id}"]`);
+        if (row) view.appendChild(row);
+      });
   }
 
   async function startDaily(bankId, again) {
     const bank = await DB.bankGet(bankId);
     if (!bank) return toast('题库不存在');
-    const { questions } = await allBanksQuestions();
-    const qs = questions.filter(q => q.bankId === bankId && q.answer);
+    /* 只读当前这个库：一万题的账号也不用为了开一组题把整张表拉一遍 */
+    const qs = (await DB.questionsByBank(bankId)).filter(q => q.answer);
     if (!qs.length) return toast('这个题库还没有带答案的题');
-    const latest = await DB.latestByQuestion();
+    const latest = await DB.latestByBank(bankId);
     let meta;
     if (again) {
       let plan = null;
