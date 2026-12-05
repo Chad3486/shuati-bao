@@ -90,8 +90,7 @@ body {
 #topbar {
   display: flex; align-items: center; justify-content: space-between;
   height: 52px; padding: 0 16px; position: sticky; top: 0; z-index: 10;
-  background: var(--glass-bg); border-bottom: 1px solid var(--glass-line);
-  -webkit-backdrop-filter: blur(18px) saturate(1.6); backdrop-filter: blur(18px) saturate(1.6);
+  background: var(--topbar-bg); border-bottom: 1px solid var(--glass-line);
 }
 .topbar-title {
   font-size: 17px; font-weight: 700; text-align: center; letter-spacing: .3px;
@@ -107,9 +106,8 @@ body {
   position: fixed; bottom: 0; left: 50%; transform: translateX(-50%);
   width: 100%; max-width: 560px; height: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
   padding-bottom: env(safe-area-inset-bottom);
-  display: flex; background: var(--glass-bg); border-top: 1px solid var(--glass-line); z-index: 20;
+  display: flex; background: var(--tabbar-bg); border-top: 1px solid var(--glass-line); z-index: 20;
   box-shadow: 0 -6px 24px rgba(15, 30, 70, .06);
-  -webkit-backdrop-filter: blur(18px) saturate(1.6); backdrop-filter: blur(18px) saturate(1.6);
 }
 .tab {
   flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
@@ -743,7 +741,6 @@ body {
   position: fixed; bottom: calc(var(--tabbar-h) + 30px); left: 50%; transform: translateX(-50%) translateY(10px);
   background: var(--toast-bg); color: var(--toast-text); font-size: 13.5px;
   padding: 10px 18px; border-radius: 999px; max-width: 86%;
-  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
   box-shadow: 0 8px 24px rgba(10, 20, 50, .18);
   opacity: 0; pointer-events: none; transition: all .25s; z-index: 100;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -906,7 +903,9 @@ html.dark {
 .canon-links a:active { opacity: .6; }
 
 /* 长列表滚动性能：屏幕外的卡片不参与布局/绘制（新版 WebView 支持，老版本自动忽略） */
-.bank-card, .wrong-card, .sec-group { content-visibility: auto; contain-intrinsic-size: auto 72px; }
+.bank-card, .wrong-card, .sec-group, .daily-card, .hist-item, .quick-card {
+  content-visibility: auto; contain-intrinsic-size: auto 72px;
+}
 @media (prefers-reduced-motion: reduce) {
   #view > * { animation: none !important; }
 }

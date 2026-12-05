@@ -126,6 +126,57 @@ const DB = (() => {
     await promisify(tx('questions', 'readwrite').delete(id));
   }
 
+  /* v1.13.1 性能：以下三个都是「不把整库题目读进内存」的轻量查询。
+     上万题的库用 getAll 会一次构造上万个对象（几 MB），手机上就是一次明显的卡顿/GC。 */
+
+  /** 缺答案题数：游标逐条数，内存 O(1) */
+  function noAnswerCount(bankId) {
+    return new Promise((resolve, reject) => {
+      let n = 0;
+      const req = tx('questions').index('bankId').openCursor(IDBKeyRange.only(bankId));
+      req.onsuccess = (e) => {
+        const cur = e.target.result;
+        if (!cur) return resolve(n);
+        if (!cur.value || !cur.value.answer) n++;
+        cur.continue();
+      };
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  /** 只取题目 id：openKeyCursor 不解码整条记录，一万题也只有几百 KB 字符串 */
+  function idsByBank(bankId) {
+    return new Promise((resolve, reject) => {
+      const out = [];
+      const req = tx('questions').index('bankId').openKeyCursor(IDBKeyRange.only(bankId));
+      req.onsuccess = (e) => {
+        const cur = e.target.result;
+        if (!cur) return resolve(out);
+        out.push(cur.primaryKey);
+        cur.continue();
+      };
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  /** 投影读：只保留指定字段（章节统计只要 id/bankId/secIdx，不必带题干和解析） */
+  function pickByBank(bankId, keys) {
+    return new Promise((resolve, reject) => {
+      const out = [];
+      const req = tx('questions').index('bankId').openCursor(IDBKeyRange.only(bankId));
+      req.onsuccess = (e) => {
+        const cur = e.target.result;
+        if (!cur) return resolve(out);
+        const q = cur.value || {};
+        const o = { id: q.id };
+        for (const k of keys) o[k] = q[k];
+        out.push(o);
+        cur.continue();
+      };
+      req.onerror = () => reject(req.error);
+    });
+  }
+
   /* ---- records ---- */
   async function recordAdd(rec) {
     rec.time = Date.now();
@@ -242,7 +293,7 @@ const DB = (() => {
     return { total: recs.length, correct, wrong: recs.length - correct, byDay };
   }
 
-  const idbApi = { open, metaGet, metaSet, bankAdd, bankList, bankGet, bankDelete, bankRename, bankUpdateCount, questionAddMany, questionsByBank, questionPut, questionGet, questionDelete, recordAdd, recordsAll, latestByQuestion, wrongQuestions, stats, clearRecords, uid, starIds, starToggle, starQuestions, recycleList, recycleAdd, recycleRemove, recycleRestore, recycleClear };
+  const idbApi = { open, metaGet, metaSet, bankAdd, bankList, bankGet, bankDelete, bankRename, bankUpdateCount, questionAddMany, questionsByBank, noAnswerCount, idsByBank, pickByBank, questionPut, questionGet, questionDelete, recordAdd, recordsAll, latestByQuestion, wrongQuestions, stats, clearRecords, uid, starIds, starToggle, starQuestions, recycleList, recycleAdd, recycleRemove, recycleRestore, recycleClear };
 
   /* ========== 降级存储：IndexedDB 被禁用（预览沙箱 / 内嵌页 / 部分 WebView）时自动接管
      优先用 localStorage 持久化；连 localStorage 也不可用（不透明源）时退化为纯内存，保证页面能打开可用 ========== */
@@ -288,6 +339,18 @@ const DB = (() => {
         saveSoon(); return qs.length;
       },
       async questionsByBank(bankId) { return data.questions.filter(q => q.bankId === bankId); },
+      async noAnswerCount(bankId) { let n = 0; for (const q of data.questions) if (q.bankId === bankId && !q.answer) n++; return n; },
+      async idsByBank(bankId) { return data.questions.filter(q => q.bankId === bankId).map(q => q.id); },
+      async pickByBank(bankId, keys) {
+        const out = [];
+        for (const q of data.questions) {
+          if (q.bankId !== bankId) continue;
+          const o = { id: q.id };
+          for (const k of keys) o[k] = q[k];
+          out.push(o);
+        }
+        return out;
+      },
       async questionPut(q) { const i = data.questions.findIndex(x => x.id === q.id); if (i >= 0) data.questions[i] = q; else data.questions.push(q); saveSoon(); },
       async questionGet(id) { return byId(data.questions, id) || undefined; },
       async questionDelete(id) { data.questions = data.questions.filter(q => q.id !== id); saveSoon(); },

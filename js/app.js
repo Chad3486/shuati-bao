@@ -659,13 +659,12 @@ const App = (() => {
     const last = await DB.metaGet('lastSession');
     const recycle = await DB.recycleList();
 
-    /* v1.8.30：首页不再等「全库题目扫一遍」才出画面。
-       4192 题的库光读题目就要几百毫秒，原来首帧要等它 → 点开首页先白一下。
-       现在先用题库自身的元数据（题量/章节数）立刻画，缺答案数、每日一练这卡片
-       等首帧结束后再补上（样式不变，只是晚几十毫秒出现）。 */
-    const info = {};
-    const allQ = [];
-    let dailyInfo = null, streak = { days: 0, todayDone: false };
+    /* v1.13.1 性能：首页不再把「所有题库的所有题目」读进内存。
+       一万多题时 getAll 会一次构造上万个对象（几 MB），手机上是明显的一卡；
+       现在首帧只用题库元数据画，缺答案数改成逐库游标计数（内存 O(1)），
+       每日一练卡直接用本地缓存的今日题单算，不碰题目表。 */
+    const naCache = {};        // 题库 id → 缺答案数（算过的才写）
+    let naQueue = [], naBusy = false;
 
     // 列表工具状态：题库多时不用一直往下翻（搜索 + 排序 + 折叠）
     let sortBy = 'recent', keyword = '', expanded = false;
@@ -750,7 +749,7 @@ const App = (() => {
     }
 
     function cardHtml(b) {
-      const na = info[b.id]?.noAns || 0;
+      const na = naCache[b.id] || 0;
       const secs = (b.sections || []).length;
       const ava = avaOf(b.name);
       return `
@@ -759,7 +758,7 @@ const App = (() => {
             <span class="bank-ava c${ava.c}">${escapeHtml(ava.ch)}</span>
             <div class="bank-txt">
               <div class="bank-name">${escapeHtml(b.name)}${b.frozen ? '<span class="bank-tag">冻结</span>' : ''}</div>
-              <div class="bank-meta">${b.count || 0} 题${secs ? ` · ${secs} 章` : ''} · ${new Date(b.createdAt).toLocaleDateString()}${na ? ` · <b class="na-badge">${na} 题缺答案</b>` : ''}</div>
+              <div class="bank-meta">${b.count || 0} 题${secs ? ` · ${secs} 章` : ''} · ${fmtDate(b.createdAt)}${na ? ` · <b class="na-badge">${na} 题缺答案</b>` : ''}</div>
             </div>
           </div>
           ${b.count ? `<button class="bank-go" onclick="event.stopPropagation();App.navigate('#/bank/${b.id}')">选题</button>` : ''}
@@ -785,7 +784,51 @@ const App = (() => {
       } else moreBtn.style.display = 'none';
     }
 
-    if (searchEl) searchEl.oninput = () => { keyword = searchEl.value; expanded = false; renderList(); };
+    /* 缺答案数：只算「当前渲染出来的那几张卡」，一次一个库、算完让出主线程，
+       既不会让首屏卡住，也不会为了 13 个题库把整张题目表读进内存。 */
+    const idle = (fn) => (window.requestIdleCallback
+      ? window.requestIdleCallback(fn, { timeout: 400 })
+      : setTimeout(fn, 32));
+    function paintNa(el, bid) {
+      const n = naCache[bid];
+      if (!n || !el.isConnected) return;
+      const metaEl = el.querySelector('.bank-meta');
+      if (metaEl && !metaEl.querySelector('.na-badge')) {
+        const tag = document.createElement('b');
+        tag.className = 'na-badge';
+        tag.textContent = `${n} 题缺答案`;
+        metaEl.appendChild(tag);
+      }
+    }
+    async function runNa() {
+      if (naBusy) return;
+      naBusy = true;
+      while (naQueue.length) {
+        if (!listEl.isConnected) { naBusy = false; return; }
+        const bid = naQueue.shift();
+        if (naCache[bid] != null) continue;
+        try { naCache[bid] = await DB.noAnswerCount(bid); } catch (e) { naCache[bid] = 0; }
+        const el = listEl.querySelector(`.bank-card[data-bid="${bid}"]`);
+        if (el) paintNa(el, bid);
+        await new Promise(r => idle(r));   // 每个库之间让一帧，滚动不掉帧
+      }
+      naBusy = false;
+    }
+    function scheduleNa() {
+      listEl.querySelectorAll('.bank-card[data-bid]').forEach(el => {
+        const bid = el.dataset.bid;
+        if (naCache[bid] != null) paintNa(el, bid);
+        else if (!naQueue.includes(bid)) naQueue.push(bid);
+      });
+      runNa();
+    }
+
+    let searchTimer = 0;
+    if (searchEl) searchEl.oninput = () => {
+      keyword = searchEl.value; expanded = false;
+      clearTimeout(searchTimer);          // 防抖：连打时不要每敲一个字就重建整个列表
+      searchTimer = setTimeout(renderList, 120);
+    };
     if (sortEl) sortEl.onclick = (e) => {
       const b = e.target.closest('button[data-v]'); if (!b) return;
       sortEl.querySelectorAll('button').forEach(x => x.classList.remove('on'));
@@ -795,37 +838,48 @@ const App = (() => {
     };
     if (moreBtn) moreBtn.onclick = () => { expanded = !expanded; renderList(); };
     renderList();
+    scheduleNa();
 
-    /* ---- 首帧之后再补这两块（都要扫全部题目，放前面会让首页白一下） ---- */
+    /* ---- 首帧之后再补两张卡（都不读题目表） ---- */
     setTimeout(async () => {
       const view0 = $view();
       const alive = () => view0 && view0.isConnected && !!view0.querySelector('.hm-hero');
       if (!alive()) return;
       try {
+        /* 每日一练：今日题单本来就缓存在 meta.dailyBanks 里，
+           这里只用「缓存 + 每库配比」判断谁还没练，不再为了算一遍计划去读题目。 */
+        const today = todayKey();
+        const saved = (await DB.metaGet('dailyBanks')) || {};
+        const cfgAll = await dailyCfg();
+        const rows = [];
         for (const b of banks) {
-          const qs = await DB.questionsByBank(b.id);
-          allQ.push(...qs);
-          info[b.id] = { noAns: qs.filter(q => !q.answer).length, secs: (b.sections || []).length };
+          if (b.frozen) continue;
+          const cfgB = (b.id && cfgAll.perBank[b.id]) || {};
+          const size = Math.max(1, Math.min(60, parseInt(cfgB.size, 10) || parseInt(cfgAll.size, 10) || 8));
+          const quota = normQuota(cfgB.quota || cfgAll.quota);
+          const secs = Array.isArray(cfgB.secs) && cfgB.secs.length ? cfgB.secs.map(Number) : null;
+          const sig = `${size}|${quota.wrong}-${quota.fresh}-${quota.review}|${(secs || []).join(',')}`;
+          const s0 = saved[b.id];
+          const fresh = !s0 || s0.date !== today || s0.sig !== sig;   // 今天还没生成题单
+          rows.push({ bank: b, size, done: !fresh && !!s0.done });
+        }
+        if (!rows.length || !alive()) return;
+        const pending = rows.filter(r => !r.done);
+        const d = { total: rows.length, pending: pending.length, done: rows.length - pending.length, size: (pending[0] || rows[0]).size || 8 };
+
+        /* 连续天数只看「第一个待练题库」：只取该库题目 id（key cursor，不解码题干），
+           一万题的库里这一步也只是几百 KB 字符串。 */
+        let streakDays = 0;
+        const focus = pending[0] || rows[0];
+        if (focus) {
+          try {
+            const hist = await historyList();
+            const ids = new Set(await DB.idsByBank(focus.bank.id));
+            const qid2bank = { get: (qid) => (ids.has(qid) ? focus.bank.id : undefined) };
+            streakDays = bankStreak(hist, qid2bank, focus.bank.id, today).days || 0;
+          } catch (e) { console.error('[daily] streak', e); }
         }
         if (!alive()) return;
-        // 「N 题缺答案」只追加到对应卡片的 meta 里，不重排列表
-        for (const b of banks) {
-          const na = info[b.id].noAns;
-          if (!na) continue;
-          const metaEl = view0.querySelector(`.bank-card[data-bid="${b.id}"] .bank-meta`);
-          if (metaEl && !metaEl.querySelector('.na-badge')) {
-            const tag = document.createElement('b');
-            tag.className = 'na-badge';
-            tag.textContent = `${na} 题缺答案`;
-            metaEl.appendChild(tag);
-          }
-        }
-        if (!allQ.length) return;
-        const overview = await dailyOverview(banks, allQ, await historyList());
-        if (!overview.length || !alive()) return;
-        const pending = overview.filter(x => !x.meta.done);
-        const d = { total: overview.length, pending: pending.length, done: overview.length - pending.length, size: (pending[0] || overview[0]).meta.size || 8 };
-        const st = (pending[0] || overview[0]).streak || { days: 0 };
         const slot = view0.querySelector('#daily-slot');
         if (!slot) return;
         slot.innerHTML = `
@@ -834,7 +888,7 @@ const App = (() => {
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="16" rx="3"/><path d="M8 2.5v4M16 2.5v4M3.5 9.5h17"/><path d="M8.5 14l2.2 2.2 4.3-4.4"/></svg>
         </span>
         <div class="daily-body">
-          <div class="daily-top"><span class="daily-eyebrow">每日一练 · 按题库</span><span class="daily-streak">连续 ${st.days || 0} 天</span></div>
+          <div class="daily-top"><span class="daily-eyebrow">每日一练 · 按题库</span><span class="daily-streak">连续 ${streakDays} 天</span></div>
           <div class="daily-title">${d.pending ? '还有 ' + d.pending + ' 个题库没练' : '今天全部练完 ✓'}</div>
           <div class="daily-sub">${d.pending
             ? `每库 ${d.size} 题 · 已完成 ${d.done}/${d.total}`
@@ -853,8 +907,8 @@ const App = (() => {
     if (!await guardUnfinishedSession()) return;
     session = await QuizBuilder.fromBanks([id], { filterType: 'answered', shuffle: await prefShuffle() });
     if (!session.total) {
-      const qs = await DB.questionsByBank(id);
-      if (qs.length) return toast(`${qs.length} 题均缺答案，请先「补答案」`);
+      const b = await DB.bankGet(id);
+      if (b && (b.count || 0) > 0) return toast(`${b.count} 题均缺答案，请先「补答案」`);
       return toast('该题库暂无题目');
     }
     navigate('#/quiz');
@@ -896,10 +950,9 @@ const App = (() => {
   async function bankMenu(id) {
     const b = await DB.bankGet(id);
     if (!b) return toast('题库不存在');
-    const qs = await DB.questionsByBank(id);
-    const na = qs.filter(q => !q.answer).length;
+    const na = await DB.noAnswerCount(id);   // 游标计数，不把整库题目读进内存
     const secs = (b.sections || []).length;
-    const count = b.count || qs.length || 0;
+    const count = b.count || 0;
     const mask = document.createElement('div');
     mask.className = 'sheet-mask';
     mask.innerHTML = `
@@ -5250,6 +5303,13 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
   }
   function escapeHtml(s) {
     return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+  /* 日期格式化：不用 toLocaleDateString —— 它在 Android WebView 上每次要走 ICU，
+     首页十几张卡加起来能有几十毫秒（列表卡顿的来源之一）。 */
+  function fmtDate(ts) {
+    const d = new Date(ts);
+    if (isNaN(d.getTime())) return '';
+    return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;
   }
 
   /* ================= 启动 ================= */
