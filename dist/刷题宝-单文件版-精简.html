@@ -4327,9 +4327,32 @@ C. IGBT
       if (!cur) return;
       const q = cur; cur = null;
 
-      const stem = q.stemLines.join('\n').replace(/\s+/g, ' ').trim();
+      let stem = q.stemLines.join('\n').replace(/\s+/g, ' ').trim();
       const optKeys = q.optionOrder;
       const optObj = optKeys.length ? Object.fromEntries(optKeys.map(l => [l, q.options[l]])) : null;
+
+      /* 图片归位（v1.13.2）：Word 里题干配图常常粘在最后一个选项的段落末尾（图插在
+         「D. 电源或负载」那段里），mammoth 抽出来就是「D. 电源或负载 [图片]」，
+         结果图跑到 D 选项的卡片里。这里按「部分选项带图」判断：
+           · 只有一部分选项带图 → 这是题干配图，挪到题干末尾（答题页显示在选项上方）
+           · 所有选项都带图 → 真·选项各带一张图（选正确电路图那类），原样保留
+           · 选项去掉图后没字了（选项本身就是一张图）→ 也保留，别把它搬空 */
+      if (optObj) {
+        const IMG_ONE = /【图\d+】|【图片】|\[图片\]/;
+        const IMG_ALL = /【图\d+】|【图片】|\[图片\]/g;
+        const withImg = optKeys.filter((k) => IMG_ONE.test(String(optObj[k] || '')));
+        if (withImg.length && withImg.length < optKeys.length) {
+          const moved = [];
+          for (const k of withImg) {
+            const raw = String(optObj[k] || '');
+            const rest = raw.replace(IMG_ALL, '').replace(/\s+/g, ' ').trim();
+            if (!rest) continue;
+            moved.push(...(raw.match(IMG_ALL) || []));
+            optObj[k] = rest;
+          }
+          if (moved.length) stem += (stem ? ' ' : '') + moved.join(' ');
+        }
+      }
 
       // 1) 题型判定（无标记时推断）
       let type = q.type;

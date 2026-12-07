@@ -185,3 +185,33 @@ B. 1/s
   assert.strictEqual(q.answer, 'A');
   assert.deepStrictEqual((r.warns || []).map((w) => w.msg), []);
 });
+
+/* ---- 题干配图粘在最后一个选项里（v1.13.2）----
+   截图事故：Word 里电路图插在「D. 电源或负载」那一段末尾，抽出来是「D. 电源或负载 [图片]」，
+   导入后【图1】跟着 D 走，答题页的图显示在 D 选项卡片里，题干反而没有图。
+   期望：只有部分选项带图 → 图挪回题干，选项只剩文字。 */
+test('只有部分选项带【图N】时，图挪回题干、选项只剩文字', () => {
+  const r = parse(`1. 某电路如下图所示，由图可知未知元件 X 为（ ）。
+A. 电源
+B. 负载
+C. 电源和负载
+D. 电源或负载【图1】`);
+  const q = r.questions[0];
+  assert.match(q.stem, /【图1】/);
+  assert.match(q.stem, /未知元件 X/);
+  assert.strictEqual(q.options.D, '电源或负载');
+  assert.doesNotMatch(q.options.D, /【图1】/);
+});
+
+/* ---- 所有选项各带一张图 = 真的选项图题，别乱搬 ---- */
+test('每个选项都带【图N】时（选正确电路图）保持原样', () => {
+  const r = parse(`1. 下图哪个是正确的整流电路？【图0】
+A. 【图1】
+B. 【图2】
+C. 【图3】
+D. 【图4】`);
+  const q = r.questions[0];
+  assert.strictEqual(q.options.A, '【图1】');
+  assert.strictEqual(q.options.D, '【图4】');
+  assert.match(q.stem, /【图0】/);
+});
