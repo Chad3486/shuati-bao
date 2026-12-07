@@ -7614,7 +7614,7 @@ const App = (() => {
     async function attachDocImages(text, images) {
       if (!images || !images.length) return { text, used: 0 };
       const ready = [];
-      for (const im of images.slice(0, 60)) {
+      for (const im of images.slice(0, 200)) {
         const d = im && im.dataUrl ? await shrinkDataUrl(im.dataUrl) : null;
         if (d) ready.push(d);
       }
