@@ -301,6 +301,12 @@ body {
 .bank-section-head span { font-size: 12px; color: var(--muted); }
 
 .bank-list { display: flex; flex-direction: column; gap: 10px; }
+
+/* 顺序刷题：题库卡 + 独立记忆（刷到第几题） */
+.seq-item { padding: 12px 14px; }
+.seq-head { display: flex; align-items: baseline; gap: 8px; }
+.seq-name { flex: 1; min-width: 0; font-size: 15px; font-weight: 700; word-break: break-word; }
+.seq-state { margin-top: 4px; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .bank-card {
   display: flex; align-items: center; gap: 4px;
   background: var(--card); border: 1px solid var(--line);
@@ -6710,6 +6716,7 @@ const App = (() => {
     'quiz': pageQuiz,
     'quiz-sheet': pageQuizSheet,
     'quiz-result': pageQuizResult,
+    'seq': pageSeq,
     'wrong': pageWrong,
     'star': pageStar,
     'wrong-setup': () => pageReviewSetup('wrong'),
@@ -7193,11 +7200,39 @@ const App = (() => {
     return t;
   }
 
+  /* ---- 顺序刷题：每个题库一份独立记忆（刷到第几题 / 刷过多少）
+     与普通练习的 lastSession 分开存，互不覆盖 ---- */
+  const SEQ_KEY = 'seqProgress';
+  async function seqAll() {
+    try {
+      const v = await DB.metaGet(SEQ_KEY);
+      return (v && typeof v === 'object') ? v : {};
+    } catch (e) { return {}; }
+  }
+  async function seqSet(bankId, patch) {
+    const all = await seqAll();
+    all[bankId] = { ...(all[bankId] || {}), ...patch, updatedAt: Date.now() };
+    try { await DB.metaSet(SEQ_KEY, all); } catch (e) { /* 静默 */ }
+  }
+
   /* ---- 断点续做：进度自动保存 ---- */
   let _saveTimer = null;
   async function persistNow() {
     const s = session;
     if (!s || !s.list.length) return;
+    /* 顺序刷题只写自己的记忆（seqProgress），不碰 lastSession，
+       所以不会把普通练习的「继续上次」顶掉，也不会弹「放弃上次进度」 */
+    if (s._seqBankId) {
+      await seqSet(s._seqBankId, {
+        index: Math.min(s.index, s.total - 1),
+        total: s.total,
+        done: s.answered.size,
+        correct: [...s.answered.values()].filter(a => a.correct).length,
+        finished: s.finished ? 1 : 0,
+        bankName: s._seqBankName || ''
+      });
+      return;
+    }
     try {
       await DB.metaSet('lastSession', s.serialize());
       /* v1.8.33：每日一练整组都答完了、但用户没点「完成」就退出去 —— 也算做完，
@@ -7375,6 +7410,12 @@ const App = (() => {
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
           </span>
           <span class="quick-label">搜题</span>
+        </button>
+        <button class="quick-tile" onclick="App.navigate('#/seq')">
+          <span class="quick-ico" style="--c:#1652f0">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10"/><path d="M4 12h10"/><path d="M4 18h7"/><path d="M19 9l2 2-2 2"/><path d="M15 6h6"/></svg>
+          </span>
+          <span class="quick-label">顺序刷题</span>
         </button>
         <button class="quick-tile" onclick="App.wrongRedo()">
           <span class="quick-ico" style="--c:#e05656">
@@ -7933,6 +7974,16 @@ const App = (() => {
   }
 
   /* ================= 页面：题目列表（搜索 / 筛选 / 勾选 / 折叠） ================= */
+  /* 选题页的内存快照：返回再进来（含侧滑返回、切后台回来）时，筛选、勾选、顺序、
+     滚动位置原样恢复，不会看起来像「整页被刷新了一遍」。 */
+  const bankPageMemo = new Map();
+  window.addEventListener('scroll', () => {
+    const m = /^#\/bank\/([^/]+)/.exec(location.hash || '');
+    if (!m) return;
+    const memo = bankPageMemo.get(m[1]);
+    if (memo) memo.scrollY = window.scrollY || 0;
+  }, { passive: true });
+
   async function pageBankQuestions(params) {
     const bankId = params[0];
     const bank = await DB.bankGet(bankId);
@@ -7975,8 +8026,16 @@ const App = (() => {
     const stateOf = q => { const r = latest[q.id]; return r ? (r.correct ? 'done' : 'wrong') : 'todo'; };
 
     // ---- 选择状态：存题目 id（切换筛选/折叠后勾选不丢）----
-    const sel = new Set(qs.filter(q => q.answer).map(q => q.id));
-    let kw = '', filter = 'all';
+    /* 同一题库再次进入时沿用上次的筛选/关键词/勾选/顺序/滚动位置（见 bankPageMemo） */
+    const memo = Object.assign({ sel: null, kw: '', filter: 'all', shuffle: null, scrollY: 0 }, bankPageMemo.get(bankId) || {});
+    bankPageMemo.set(bankId, memo);
+    const idSet = new Set(qs.map(q => q.id));
+    const sel = new Set(
+      Array.isArray(memo.sel)
+        ? memo.sel.filter(id => idSet.has(id))
+        : qs.filter(q => q.answer).map(q => q.id)
+    );
+    let kw = memo.kw || '', filter = memo.filter || 'all';
     const collapsed = new Set();
     /* 首屏只展开前 2 节：1139 题的库原来一次画 1000+ 个格子，点进「选题」要等半秒；
        其余章节点 ▸ 再按需渲染（"展开全部"仍然保留） */
@@ -7995,7 +8054,7 @@ const App = (() => {
 
     /* v1.8.36：这一页原来写死 shuffle:false —— 勾了题只能按题号顺着做。
        现在给一个「按题号 / 随机」开关，默认跟随上次的顺序偏好（选题页/练习页共用）。 */
-    const shuffle0 = await prefShuffle();
+    const shuffle0 = typeof memo.shuffle === 'boolean' ? memo.shuffle : await prefShuffle();
     topbar(bank.name.slice(0, 10) || '题目列表', '#/home');
     $view().innerHTML = `
       <div class="card">
@@ -8021,26 +8080,8 @@ const App = (() => {
           <button data-v="shuffle" class="${shuffle0 ? 'on' : ''}">🎲 随机</button>
         </div>
         <button class="btn primary big" id="go-quiz" style="margin-top:10px"></button>
-        <details style="margin-top:12px">
-          <summary class="muted small" style="cursor:pointer;font-weight:600">更多操作（批量选 / AI 核对 / 导出范式 / 删除）</summary>
-          <div class="btn-row" style="margin-top:10px">
-            <button class="btn ghost" id="sel-noans">只选有答案</button>
-            <button class="btn ghost" id="sel-unans">只选缺答案</button>
-          </div>
-          <div class="btn-row">
-            <button class="btn ghost" id="ai-review-btn">🤖 逐题核对 AI 答案</button>
-          </div>
-          <div class="btn-row">
-            <button class="btn ghost" id="exp-canon">导出范式 Word</button>
-            <button class="btn ghost" id="copy-canon">复制范式</button>
-          </div>
-          <div class="btn-row">
-            <button class="btn ghost" id="del-sel" style="color:var(--bad)">删除选中</button>
-          </div>
-          <div class="muted small" style="margin-top:6px">缺答案的题（虚线框）也能勾选练习，答题时点 ✎ 自己补答案；导出的范式 Word 在 Word / WPS 补答案后，回「范式导入」用 Word 转换器覆盖建库（答案随题，无需对齐）</div>
-        </details>
+        <button class="btn ghost big" id="go-seq" style="margin-top:8px"></button>
         <div id="no-grid"></div>
-        <div id="ai-review"></div>
       </div>
       <style>
         .sec-group { margin-top:12px; content-visibility:auto; contain-intrinsic-size:auto 520px; }
@@ -8084,7 +8125,7 @@ const App = (() => {
 
     filterEl.innerHTML = FILTERS.map(([k, label, fn]) => {
       const n = qs.filter(fn).length;
-      return `<button class="chip ${k === 'all' ? 'on' : ''}" data-v="${k}">${label} ${n}</button>`;
+      return `<button class="chip ${k === filter ? 'on' : ''}" data-v="${k}">${label} ${n}</button>`;
     }).join('');
 
     /* ---- v1.7 · 第三期：分页渲染 ----
@@ -8130,6 +8171,7 @@ const App = (() => {
       const n = shown != null ? shown : shownCount;
       info.textContent = `共 ${qs.length} 题 · 当前显示 ${n} 题 · 已选 ${sel.size} 题`;
       goBtn.textContent = `练习选中题（${sel.size}）`;
+      memo.sel = [...sel];   // 记住勾选，返回再进不重置
     }
 
     function cellHtml(q, i) {
@@ -8307,115 +8349,19 @@ const App = (() => {
       }
     });
 
-
-    // ===== AI 答案逐题核对（采纳 / 修改 / 重跑）=====
-    const aiBtnEl = document.getElementById('ai-review-btn');
-    const aiBox = document.getElementById('ai-review');
-    function reviewCard(q) {
-      const idx = qs.indexOf(q) + 1;
-      const opts = q.options ? Object.entries(q.options).map(([k, v]) => `<div class="ai-opt">${escapeHtml(k)}. ${escapeHtml(v)}</div>`).join('') : '';
-      return `
-        <div class="ai-card" data-id="${q.id}">
-          <div><span class="muted small">第 ${q.no ?? idx} 题 · ${TYPE_NAME[q.type] || ''}</span> <span class="ai-badge">AI 解答·需核对</span></div>
-          <div class="ai-stem">${escapeHtml(q.stem)}</div>
-          ${opts}
-          <div class="ai-ans">AI 答案：<b>${escapeHtml(q.answer || '（空）')}</b></div>
-          ${q.explanation ? `<div class="ai-exp">解析：${fmtBody(q.explanation, q)}</div>` : ''}
-          <div class="btn-row" style="margin-top:8px">
-            <button class="btn primary" data-act="adopt">✓ 采纳</button>
-            <button class="btn ghost" data-act="edit">✎ 修改</button>
-            <button class="btn ghost" data-act="rerun">↻ 重跑</button>
-          </div>
-        </div>`;
-    }
-    function renderReview() {
-      const list = qs.filter(q => q.aiAnswer);
-      aiBtnEl.textContent = `🤖 逐题核对 AI 答案（${list.length}）`;
-      aiBtnEl.style.display = list.length ? '' : 'none';
-      if (!aiBox.dataset.open) return;
-      aiBox.innerHTML = list.length
-        ? '<div class="muted small" style="margin-top:10px">逐题核对：「采纳」转为正式答案 ·「修改」手动改正 ·「重跑」让 AI 重新解这道题</div>' + list.map(reviewCard).join('')
-        : '<div class="muted small" style="margin-top:10px">✓ 没有待核对的 AI 答案了</div>';
-      aiBox.querySelectorAll('.ai-card').forEach(card => {
-        const q = qs.find(x => x.id === card.dataset.id);
-        if (!q) return;
-        card.querySelector('.btn-row').onclick = async (e) => {
-          const b = e.target.closest('button[data-act]');
-          if (!b) return;
-          const act = b.dataset.act;
-          if (act === 'adopt') {
-            q.aiAnswer = false;
-            await DB.questionPut(q);
-            toast('已采纳为正式答案');
-            hayCache.delete(q.id); visVer++; renderReview(); renderGrid();
-          } else if (act === 'edit') {
-            if (card.querySelector('.edit-ans')) return;
-            const inp = document.createElement('input');
-            inp.className = 'edit-ans';
-            inp.value = q.answer || '';
-            inp.placeholder = '输入正确答案（选择题填字母，如 C / ACD）';
-            const save = document.createElement('button');
-            save.className = 'btn primary'; save.textContent = '保存';
-            const cancel = document.createElement('button');
-            cancel.className = 'btn ghost'; cancel.textContent = '取消';
-            const er = document.createElement('div');
-            er.className = 'btn-row';
-            er.style.marginTop = '6px';
-            er.append(save, cancel);
-            card.append(inp, er);
-            inp.focus();
-            cancel.onclick = () => { inp.remove(); er.remove(); };
-            save.onclick = async () => {
-              const v = inp.value.trim();
-              if (!v) return toast('答案不能为空');
-              q.answer = v;
-              q.aiAnswer = false;
-              await DB.questionPut(q);
-              toast('已保存修改');
-              hayCache.delete(q.id); visVer++; renderReview(); renderGrid();
-            };
-          } else if (act === 'rerun') {
-            b.disabled = true; b.textContent = '重跑中…';
-            const oldAns = q.answer, oldAI = q.aiAnswer;
-            q.answer = '';
-            try {
-              await LLM.solveMissing([q], null, null, { markAI: true, concurrency: 1 });
-              if (!q.answer) {
-                q.answer = oldAns; q.aiAnswer = oldAI;
-                toast('这次没解出来，已保留原 AI 答案');
-              } else {
-                q.aiAnswer = true;
-                await DB.questionPut(q);
-                toast('已重新解答，请核对');
-              }
-            } catch (err) {
-              q.answer = oldAns; q.aiAnswer = oldAI;
-              toast('重跑失败：' + String(err.message || '').slice(0, 60));
-            }
-            hayCache.delete(q.id); visVer++; renderReview(); renderGrid();
-          }
-        };
-      });
-    }
-    aiBtnEl.onclick = () => {
-      aiBox.dataset.open = '1';
-      renderReview();
-      aiBox.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    };
-    renderReview();
-
     // 搜索防抖：大题库逐键全量重排很卡，停 200ms 再过滤
     let searchTimer = null;
     document.getElementById('q-search').oninput = (e) => {
       const v = e.target.value;
       clearTimeout(searchTimer);
-      searchTimer = setTimeout(() => { kw = v.trim().toLowerCase(); renderGrid(); }, 200);
+      searchTimer = setTimeout(() => { kw = v.trim().toLowerCase(); memo.kw = v; renderGrid(); }, 200);
     };
     filterEl.onclick = (e) => {
       const b = e.target.closest('button[data-v]'); if (!b) return;
       filterEl.querySelectorAll('button').forEach(x => x.classList.remove('on'));
       b.classList.add('on');
       filter = b.dataset.v;
+      memo.filter = filter;
       renderGrid();
     };
     document.getElementById('sec-fold').onclick = (e) => {
@@ -8456,16 +8402,6 @@ const App = (() => {
       sel.clear();
       syncCells();
     };
-    document.getElementById('sel-noans').onclick = () => {
-      sel.clear();
-      qs.filter(q => q.answer).forEach(q => sel.add(q.id));
-      syncCells();
-    };
-    document.getElementById('sel-unans').onclick = () => {
-      sel.clear();
-      qs.filter(q => !q.answer).forEach(q => sel.add(q.id));
-      syncCells();
-    };
 
     let shuffleOrder = shuffle0;
     document.getElementById('q-order').onclick = (e) => {
@@ -8473,6 +8409,7 @@ const App = (() => {
       shuffleOrder = b.dataset.v === 'shuffle';
       document.querySelectorAll('#q-order button').forEach(x => x.classList.toggle('on', (x.dataset.v === 'shuffle') === shuffleOrder));
       savePrefShuffle(shuffleOrder);   // 记住这次的选择，练习设置页也跟着变
+      memo.shuffle = shuffleOrder;
     };
     goBtn.onclick = async () => {
       if (!sel.size) return toast('请先勾选题号');
@@ -8487,31 +8424,36 @@ const App = (() => {
       });
     };
 
+    /* 顺序刷题入口：从这个题库按题号往下刷，自带独立记忆（刷到第几题） */
+    const seqBtn = document.getElementById('go-seq');
+    if (seqBtn) {
+      const sp = (await seqAll())[bankId] || null;
+      const answerN = qs.filter(q => q.answer).length;
+      if (!answerN) {
+        seqBtn.style.display = 'none';
+      } else if (!sp) {
+        seqBtn.textContent = '顺序刷题 · 从第 1 题开始';
+      } else if (sp.finished) {
+        seqBtn.textContent = '顺序刷题 · 已刷完一轮，再刷一轮';
+      } else {
+        seqBtn.textContent = `顺序刷题 · 继续第 ${Math.min(sp.index + 1, answerN)} 题`;
+      }
+      seqBtn.onclick = () => startSeq(bankId, false);
+    }
+
     // 导出 / 复制范式：题库 → 范式文本（导出 .docx 在 Word 里改完，回「范式导入」载入即可导回）
     const canonText = () => Canon.fromQuestions(qs, bank.sections, { title: bank.name });
-    document.getElementById('exp-canon').onclick = async () => {
-      try {
-        const r = await saveDocxFile(`${bank.name}-范式.docx`, canonText());
-        toast('已导出范式 Word：' + r.path);
-      } catch (e) { toast('导出失败：' + e.message.slice(0, 60)); }
-    };
-    document.getElementById('copy-canon').onclick = async () => {
-      toast(await copyText(canonText()) ? `已复制 ${qs.length} 题的范式文本` : '复制失败，请用「导出范式 Word」');
-    };
 
-    // 删除选中 → 移入回收站（可恢复；彻底删除需在回收站二次确认）
-    document.getElementById('del-sel').onclick = async () => {
-      if (!sel.size) return toast('请先勾选要删除的题');
-      const del = qs.filter(q => sel.has(q.id));
-      if (!await confirmDialog(`将删除选中的 ${del.length} 题。\n删除后进入回收站，可在回收站恢复或彻底删除。`, { title: '删除选中题目？', confirmText: '删除', danger: true })) return;
-      await DB.recycleAdd(bank, del);
-      for (const q of del) await DB.questionDelete(q.id);
-      await DB.bankUpdateCount(bankId);
-      toast(`已删除 ${del.length} 题，可在回收站恢复`);
-      render();
-    };
+    // 恢复上次的搜索框内容 + 滚动位置（否则返回再进像被刷新了一遍）
+    const searchBox = document.getElementById('q-search');
+    if (searchBox && memo.kw) searchBox.value = memo.kw;
 
     renderGrid();
+    if (memo.scrollY) {
+      const y = memo.scrollY;
+      // 等格子按帧填充完再滚；太早滚会被后面撑开的内容顶回去
+      setTimeout(() => { if (location.hash.indexOf('#/bank/' + bankId) === 0) window.scrollTo(0, y); }, 120);
+    }
   }
 
   /* ================= 页面：回收站 ================= */
@@ -8892,6 +8834,88 @@ const App = (() => {
         }
       };
     }
+  }
+
+  /* ================= 页面：顺序刷题（一题接一题 · 每库独立记忆） =================
+     和主流刷题 App 的「顺序练习」一致：按题号从上次停下的地方接着刷，
+     答完立刻给对错（答对自动跳下一题，答错停下看解析），
+     每个题库各记自己的进度，不影响普通练习的「继续上次」。 */
+  async function pageSeq() {
+    topbar('顺序刷题', '#/home');
+    const banks = (await DB.bankList()).slice().sort((a, b) => b.createdAt - a.createdAt);
+    if (!banks.length) {
+      $view().innerHTML = `<div class="empty" style="padding:60px 0">还没有题库<br><span class="muted small">先导入一份题库，再按题库顺序刷</span></div>`;
+      return;
+    }
+    const prog = await seqAll();
+    /* 「已刷 / 错题」按这个库的真实答题记录算，不是只看这一轮：
+       刷一半退出、下次接着刷，数字也不会归零 */
+    const doneMap = {};
+    await Promise.all(banks.map(async b => {
+      try {
+        const latest = await DB.latestByBank(b.id);
+        const vals = Object.values(latest);
+        doneMap[b.id] = { done: vals.length, wrong: vals.filter(x => !x.correct).length };
+      } catch (e) { doneMap[b.id] = { done: 0, wrong: 0 }; }
+    }));
+    $view().innerHTML = `
+      <div class="card">
+        <div class="muted small" style="line-height:1.7">按题号一题接一题往下刷，<b>答完立刻给对错</b>；答对自动跳下一题，答错停下看解析。<br>
+        每个题库各自记住刷到第几题，重开 App 也接着上次继续。</div>
+      </div>
+      <div class="bank-list">
+        ${banks.map(b => {
+          const p = prog[b.id] || null;
+          const total = (p && p.total) || 0;
+          const pos = p ? Math.min(p.index + 1, total || 1) : 0;
+          const dm = doneMap[b.id] || { done: 0, wrong: 0 };
+          const finished = !!(p && p.finished);
+          const state = !p
+            ? `未开始 · 共 ${b.count || 0} 题${dm.done ? ` · 已刷 ${dm.done} 题` : ''}`
+            : finished
+              ? `已刷完一轮 · 共 ${total} 题 · 已刷 ${dm.done} 题${dm.wrong ? ` · 错 ${dm.wrong}` : ''}`
+              : `上次刷到第 ${pos} 题 / 共 ${total} 题 · 已刷 ${dm.done} 题${dm.wrong ? ` · 错 ${dm.wrong}` : ''}`;
+          return `
+          <div class="card seq-item">
+            <div class="seq-head">
+              <b class="seq-name">${escapeHtml(b.name || '未命名题库')}</b>
+              <span class="muted small">${b.count || 0} 题</span>
+            </div>
+            <div class="seq-state">${escapeHtml(state)}</div>
+            <div class="btn-row" style="margin-top:10px">
+              <button class="btn primary" data-seq="${b.id}">${finished || !p ? (p && finished ? '再刷一轮' : '开始刷') : '继续刷'}</button>
+              ${p && !finished ? `<button class="btn ghost" data-seq-reset="${b.id}">从头刷</button>` : ''}
+            </div>
+          </div>`;
+        }).join('')}
+      </div>`;
+    $view().querySelectorAll('[data-seq], [data-seq-reset]').forEach(btn => {
+      btn.onclick = () => startSeq(btn.dataset.seq || btn.dataset.seqReset, !!(btn.dataset.seqReset));
+    });
+  }
+
+  /* 开始 / 继续某个题库的顺序刷题；reset=true 从头开始 */
+  async function startSeq(bankId, reset) {
+    if (!bankId) return;
+    const bank = await DB.bankGet(bankId);
+    if (!bank) return toast('题库不存在了');
+    const qs = (await DB.questionsByBank(bankId)).filter(q => q.answer);
+    qs.sort((a, b) => a.key && b.key ? cmpQuestionKey(a.key, b.key) : (a.no ?? 0) - (b.no ?? 0));
+    if (!qs.length) return toast('这个题库还没有带答案的题');
+    const prog = (await seqAll())[bankId] || null;
+    const from = reset || (prog && prog.finished) ? 0 : (prog ? Math.min(prog.index, qs.length - 1) : 0);
+    session = new QuizSession(qs, { shuffle: false, mode: 'seq' });
+    session.index = Math.max(0, Math.min(from, qs.length - 1));
+    session._seqBankId = bankId;
+    session._seqBankName = bank.name || '';
+    await seqSet(bankId, {
+      index: session.index,
+      total: qs.length,
+      done: reset ? 0 : ((prog && prog.done) || 0),
+      finished: 0,
+      bankName: bank.name || ''
+    });
+    navigate('#/quiz');
   }
 
   async function pageQuizSetup() {
@@ -9689,7 +9713,7 @@ const App = (() => {
     if (!session.inExam && session._submitted) return navigate('#/quiz-result'); // 答题卡页已提交本次题库
 
     const q = session.current;
-    topbar(`${session.pos} / ${session.total}`, session.inExam ? null : '#/quiz-setup');
+    topbar(`${session.pos} / ${session.total}`, session.inExam ? null : (session._seqBankId ? '#/seq' : '#/quiz-setup'));
     const multi = q.type === 'multi';
     const optKeys = q.options ? Object.keys(q.options) : [];
     const starSet = new Set(await DB.starIds());
@@ -9818,6 +9842,17 @@ const App = (() => {
         const fs = document.getElementById('fill-submit'); if (fs) fs.style.display = 'none';
       }
       updateBar();
+      /* 顺序刷题：答对就自动跳下一题（节奏和主流刷题 App 一样）；
+         答错停在原地，让人把正确答案和解析看清楚再走 */
+      if (session._seqBankId && res.correct && session.index < session.total - 1) {
+        const at = session.index;
+        setTimeout(() => {
+          if (!session || session.index !== at) return;
+          if (location.hash !== '#/quiz') return;
+          const nb = document.getElementById('next-btn');
+          if (nb) nb.click();
+        }, 800);
+      }
     }
 
     if (!recite && answered) showResult(answered);
@@ -9842,7 +9877,7 @@ const App = (() => {
         if (!vals.replace(/\|\|\|/g, '')) return toast('请先填写答案');
         if (inExam) { saveExam(vals); return toast('已保存，交卷后统一判分'); }
         const res = session.submit(vals);
-        if (res) showResult({ ...res, userAnswer: vals });
+        if (res) { showResult({ ...res, userAnswer: vals }); saveProgress(); }
       };
       document.getElementById('fill-submit').onclick = submit;
     } else if (!recite) {
@@ -9862,7 +9897,7 @@ const App = (() => {
             el.classList.add('picked');
             if (inExam) { saveExam(k); return; }
             const res = session.submit(k);
-            if (res) showResult({ ...res, userAnswer: k });
+            if (res) { showResult({ ...res, userAnswer: k }); saveProgress(); }
           }
         };
       });
@@ -9872,7 +9907,7 @@ const App = (() => {
         const ans = [...picked].sort().join('');
         if (inExam) { saveExam(ans); return toast('已保存，交卷后统一判分'); }
         const res = session.submit(ans);
-        if (res) showResult({ ...res, userAnswer: ans });
+        if (res) { showResult({ ...res, userAnswer: ans }); saveProgress(); }
       };
     }
 
@@ -9884,8 +9919,11 @@ const App = (() => {
       }
       session.next();
       saveProgress();
-      if (session.finished) navigate('#/quiz-result'); // hash 变化自动触发 render
-      else render(); // hash 未变，手动渲染
+      if (session.finished) {
+        /* 顺序刷题刷完一轮：记成「已完成」，下次进来从第 1 题重新开始 */
+        if (session._seqBankId) seqSet(session._seqBankId, { index: session.total - 1, total: session.total, finished: 1, done: session.answered.size });
+        navigate('#/quiz-result'); // hash 变化自动触发 render
+      } else render(); // hash 未变，手动渲染
     };
     // 考试：手动交卷
     const examSubmitBtn = document.getElementById('submit-exam-btn');
@@ -11291,6 +11329,7 @@ const App = (() => {
           <li><b>导入题库</b><span>首页第一格「导入题库」。选 Word 会自动排好、图跟着题走；也可以直接粘文字。</span></li>
           <li><b>补答案</b><span>题里有答案就导入即用。缺答案的题，到题库页「补答案」：上传答案文件对位，或让 AI 逐题解答。</span></li>
           <li><b>练习</b><span>题库卡片点「练习」按章节、题量自选；或点「每日一练」每天固定一组，错题会自动回到复习。</span></li>
+          <li><b>顺序刷题</b><span>首页「顺序刷题」按题号一题接一题往下刷，答完立刻给对错，答对自动跳下一题；每个题库各自记住刷到第几题。</span></li>
         </ol>
         <div class="btn-row">
           <button class="btn primary" onclick="App.navigate('#/canon')">去导入题库</button>
@@ -12637,7 +12676,7 @@ const App = (() => {
     document.body.appendChild(mask);
   }
 
-  return { init, navigate, startBank, delBank, renameBank, bankMenu, wrongRedo, starRedo, replay, finishQuiz, clearProgress, resumeLast, clearRecords, examWrongRedo, startSearchPractice, historyClear, openAudit, dailyBank, openQuestionDetail, toast };
+  return { init, navigate, startBank, delBank, renameBank, bankMenu, wrongRedo, starRedo, replay, finishQuiz, clearProgress, resumeLast, clearRecords, examWrongRedo, startSearchPractice, historyClear, openAudit, dailyBank, openQuestionDetail, startSeq, toast };
 })();
 
 document.addEventListener('DOMContentLoaded', App.init);

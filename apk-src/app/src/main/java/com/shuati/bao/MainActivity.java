@@ -299,10 +299,19 @@ public class MainActivity extends Activity {
         }
     }
 
+    /* 返回键 / 侧滑返回手势：
+       页面里还有历史就回上一页；到了首页再返回不直接销毁 Activity，
+       改成「再按一次退出」——避免手在屏幕左边一滑（系统返回手势就是左缘右滑）
+       把整个界面关掉、重进时看起来像「页面被刷新/进度没了」。 */
+    private long lastBackAt = 0;
+
     @Override
     public void onBackPressed() {
-        if (wv != null && wv.canGoBack()) wv.goBack();
-        else super.onBackPressed();
+        if (wv != null && wv.canGoBack()) { wv.goBack(); return; }
+        long now = System.currentTimeMillis();
+        if (now - lastBackAt < 2000) { super.onBackPressed(); return; }
+        lastBackAt = now;
+        Toast.makeText(this, "再按一次返回退出", Toast.LENGTH_SHORT).show();
     }
 
     @Override
