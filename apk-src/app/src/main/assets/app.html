@@ -6574,7 +6574,6 @@ const App = (() => {
   const routes = {
     '': pageHome, 'home': pageHome,
     'canon': pageCanon,
-    'import': pageImport,
     'answers': pageAnswers,
     'bank': pageBankQuestions,
     'recycle': pageRecycle,
@@ -7208,17 +7207,17 @@ const App = (() => {
       </section>
       <div id="daily-slot"></div>
       <div class="quick-card">
+        <button class="quick-tile" onclick="App.navigate('#/canon')">
+          <span class="quick-ico" style="--c:#7c3aed">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M9 11h6"/><path d="M9 15h4"/></svg>
+          </span>
+          <span class="quick-label">导入题库</span>
+        </button>
         <button class="quick-tile" onclick="App.navigate('#/star')">
           <span class="quick-ico" style="--c:#d97706">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/></svg>
           </span>
           <span class="quick-label">收藏夹</span>
-        </button>
-        <button class="quick-tile" onclick="App.navigate('#/canon')">
-          <span class="quick-ico" style="--c:#7c3aed">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M9 11h6"/><path d="M9 15h4"/></svg>
-          </span>
-          <span class="quick-label">粘贴导入</span>
         </button>
         <button class="quick-tile" onclick="App.navigate('#/search')">
           <span class="quick-ico" style="--c:#0e9f6e">
@@ -7297,7 +7296,7 @@ const App = (() => {
           ? `<div class="muted small center" style="margin-top:10px">已显示 ${show.length} / ${arr.length} 个题库</div>` : '')
         : (banks.length
           ? `<div class="empty" style="padding:30px 0">没有匹配的题库<br><span class="muted small">清空搜索框可看全部</span></div>`
-          : `<div class="empty" style="padding:34px 0">还没有题库<br><span class="muted small">用上面的「粘贴导入」把题目导进来</span></div>`);
+          : `<div class="empty" style="padding:34px 0">还没有题库<br><span class="muted small">用上面的「导入题库」把题目导进来</span></div>`);
       if (!moreBtn) return;
       if (arr.length > LIMIT) {
         moreBtn.style.display = '';
@@ -7754,421 +7753,6 @@ const App = (() => {
       toast(`已导入 ${qs.length} 题`);
       navigate('#/home');
     };
-  }
-
-  /* ================= 页面：导入 ================= */
-  let lastPickedFiles = [];   // 「导入文件」页最近一次选中的文件（供「改用 AI 转范式」复用）
-
-  function pageImport() {
-    topbar('导入题库', '#/home');
-    $view().innerHTML = `
-      <div class="card">
-        <div class="card-title">选择文件</div>
-        <p class="muted">支持多选 DOCX（Word）/ TXT / MD / <b>图片（JPG/PNG）</b>。选完文件后一条路走完，答案、解析原样带走，不用再手动补。<b>文字版文档本地规则解析，不花 API 额度</b>；整页扫描/拍照的图片型文档才需要用 AI 视觉识别。</p>
-        <button class="btn primary big" style="margin-top:10px" id="pick-btn">选择文件</button>
-        <input type="file" id="file-input" multiple accept=".docx,.doc,.txt,.md,.jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" style="display:none">
-        <div id="file-list" class="file-list"></div>
-      </div>
-      <div class="card" id="parse-card" style="display:none">
-        <div class="card-title">解析</div>
-        <div class="muted" id="parse-status"></div>
-        <div class="progress"><div class="progress-bar" id="parse-bar"></div></div>
-        <div id="parse-result"></div>
-      </div>`;
-
-    const input = document.getElementById('file-input');
-    document.getElementById('pick-btn').onclick = () => input.click();
-    input.onchange = () => { lastPickedFiles = [...input.files]; handleFiles(lastPickedFiles); };
-  }
-
-  async function handleFiles(files) {
-    if (!files.length) return;
-
-    const listEl = document.getElementById('file-list');
-    const card = document.getElementById('parse-card');
-    card.style.display = '';
-    const statusEl = document.getElementById('parse-status');
-    const bar = document.getElementById('parse-bar');
-    const resultEl = document.getElementById('parse-result');
-
-    listEl.innerHTML = '';
-    const rows = new Map();
-    files.forEach((f, i) => {
-      const row = document.createElement('div');
-      row.className = 'file-item';
-      row.innerHTML = `
-        <span class="file-name">${escapeHtml(f.name)}</span>
-        <span class="file-size">${(f.size / 1024).toFixed(0)} KB</span>
-        <span class="file-state" data-state="wait">待解析</span>`;
-      listEl.appendChild(row);
-      rows.set(i, row);
-    });
-
-    // 第 1 步 · 全部提取文本（v1.7：DOCX 顺带收集嵌图，供图片型文档视觉兜底）
-    const texts = new Map();
-    const docImgs = new Map();    // i → [{name,dataUrl}]（DOCX 嵌入图，仅兜底时用）
-    const imgStore = new Map();   // i → dataUrl（用户直接选的图片文件，压缩后待识别）
-    const isImageFile = f => /^image\//.test(f.type || '') || /\.(jpe?g|png|webp|bmp)$/i.test(f.name);
-    const fileToDataUrl = f => new Promise((ok, no) => {
-      const r = new FileReader();
-      r.onload = () => ok(r.result);
-      r.onerror = () => no(new Error('读取图片失败'));
-      r.readAsDataURL(f);
-    });
-    for (let i = 0; i < files.length; i++) {
-      const f = files[i];
-      const stateEl = rows.get(i).querySelector('.file-state');
-      const setState = (s) => { stateEl.textContent = s; stateEl.dataset.state = s; };
-      try {
-        if (isImageFile(f)) {
-          // 图片文件：压缩到长边 1600px（试卷文字足够清晰，请求体也不爆炸），等视觉识别
-          setState('读图中…');
-          imgStore.set(i, await Extractor.shrinkImage(await fileToDataUrl(f)));
-          setState('图片就绪');
-          texts.set(i, '');
-          continue;
-        }
-        setState('提取文本…');
-        const ex = await Extractor.extractFull(f);
-        const text = Extractor.cleanText(ex.text);
-        docImgs.set(i, ex.images || []);
-        if (text.replace(/\s|\[图片[^\]]*\]/g, '').length < 50) {
-          // 文档基本没文字：若有嵌图等视觉兜底来救；彻底没内容才算失败
-          if ((ex.images || []).length) {
-            docImgs.set(i, ex.images);
-            texts.set(i, text);   // 保住 [图片] 标记与极少量文字，兜底分支会判断走视觉
-            setState('图片型文档');
-            continue;
-          }
-          setState('失败');
-          stateEl.innerHTML = '⚠ 无文本';
-          continue;
-        }
-        texts.set(i, text);
-      } catch (e) {
-        console.error(e);
-        setState('失败');
-        stateEl.innerHTML = '⚠ 失败';
-        toast(files[i].name + '：' + e.message.slice(0, 80));
-      }
-    }
-
-    // 第 2 步 · 区分题目文件 / 配套答案文件（文件名含「答案」或答案行占比≥30%）
-    const qFiles = [], aFiles = [];
-    files.forEach((f, i) => {
-      const text = texts.get(i);
-      if (text == null) return;
-      if (isImageFile(f)) return; // 图片不走文本分类，第 5 步统一视觉识别
-      const isAns = /答案|answer/i.test(f.name) || LLM.answerLineRatio(text) >= 0.3;
-      rows.get(i).querySelector('.file-state').textContent = isAns ? '答案文件' : '题目文件';
-      (isAns ? aFiles : qFiles).push({ f, i, text });
-    });
-    const imgFiles = files.map((f, i) => ({ f, i })).filter(({ f, i }) => imgStore.has(i));
-    if (!qFiles.length && !imgFiles.length) {
-      statusEl.textContent = aFiles.length
-        ? '⚠ 只识别到答案文件，请把题目文件和答案文件一起选中导入'
-        : '⚠ 没有可解析的文件';
-      bar.style.width = '100%';
-      return;
-    }
-
-    // 第 3 步 · 合并解析所有答案文件
-    let parsedAnswers = null;
-    if (aFiles.length) {
-      parsedAnswers = LLM.parseAnswerDocument(aFiles.map(x => x.text).join('\n'));
-    }
-
-    // 第 4 步 · 逐个解析题目文件 + 配套答案填入
-    for (const { f, i, text } of qFiles) {
-      const stateEl = rows.get(i).querySelector('.file-state');
-      const setState = (s) => { stateEl.textContent = s; stateEl.dataset.state = s; };
-      bar.style.width = '5%';
-      const t0 = Date.now();
-      try {
-        // v1.8 快速通道 = AI 转范式直通：配了 API Key → AI 直接把原卷转成范式、逐片入库，
-        // 答案/解析原样带走，导入即用；没配 Key → 本地解析保底。不再本地先行、不再两条路绕
-        // v1.8.11：引擎可选（自动 / 本地正则免AI / 仅AI），本地正则成为一等公民
-        const cfg = await LLM.getConfig();
-        /* 不再让人选引擎：文字版一律本地规则（免 Key、毫秒级、不花额度）；
-           只有「文字很少、图很多」的图片型文档才需要视觉识别——配了 Key 就自动走，没配就明确说明。 */
-        const dImgs = docImgs.get(i) || [];
-        const textOnly = String(text).replace(/[\[【]\s*图片\s*[\]】]/g, '').trim();
-        const imageDoc = dImgs.length > 0 && textOnly.length < dImgs.length * 15;
-        if (imageDoc) {
-          if (!cfg.apiKey) {
-            setState('图片型文档');
-            statusEl.textContent = '⚠ 这份文件以图片为主，本地规则读不了图：到「设置」配好 API Key 会自动按视觉识别导入；文字部分也可以粘到「范式导入」页';
-            continue;
-          }
-          setState('AI 视觉识别…');
-          const save = pieceSaver(f.name.replace(/\.(docx|doc|txt|md)$/i, '').slice(0, 40), f.name + '（AI 视觉识别）');
-          let gotTotal = 0;
-          TC.start(`AI 视觉识别 · ${f.name}`);
-          try {
-            const shrunk = [];
-            for (const im of dImgs) shrunk.push({ name: im.name, dataUrl: await Extractor.shrinkImage(im.dataUrl) });
-            await LLM.visionCanon(shrunk, {
-              onProgress: (done, total, note) => {
-                setState(`AI 视觉识别中… ${done}/${total}`);
-                bar.style.width = Math.round(done / total * 95) + '%';
-                TC.set(done, total, `已入库 ${gotTotal} 题`);
-              },
-              onRetry: (att, cool, why) => { TC.note(`第 ${att}/4 次重试 · ${why || '网络波动'}${cool > 0 ? `，冷却 ${cool}s` : ''}`); },
-              onDelta: acc => { TC.delta(acc); },
-              onPiece: async (pi, tot, txt) => {
-                const got = await save.add(txt);
-                gotTotal += got;
-                TC.set(pi, tot, got ? `已入库 ${gotTotal} 题` : '本片暂未解析出题，收尾合并再试');
-              }
-            });
-            gotTotal += await save.flush();
-            const st = save.stats();
-            if (!st.total) {
-              setState('未发现题目');
-              statusEl.textContent = '⚠ 识别出了文字但没解析出题目：可到「范式导入」页把识别文本人工核对后导入';
-              TC.finish(false, '识别完成，但没解析出题目');
-              continue;
-            }
-            setState(`✓ 视觉识别 ${st.total} 题`);
-            statusEl.textContent = `✓ 「${f.name}」视觉识别并入库 ${st.total} 题`
-              + (st.noAns ? `（缺答案 ${st.noAns}，可稍后「补答案」）` : '');
-            toast(`视觉识别导入 ${st.total} 题`);
-            TC.finish(true, `已入库 ${st.total} 题`);
-          } catch (e) {
-            console.error(e);
-            const st = save.stats();
-            setState(st.total ? `⚠ 中断（已入库 ${st.total} 题）` : '未发现题目');
-            statusEl.textContent = '⚠ 视觉识别失败：' + e.message.slice(0, 120);
-            TC.finish(false, `中断：${e.message.slice(0, 60)}`);
-          }
-          continue;
-        }
-        // ---- 本地规则解析（零调用、免费、毫秒级） ----
-        setState('本地解析…');
-        const customSrc = '';
-        const res = await LLM.parseDocument(text, (done, total, got) => {
-          const elapsed = Math.round((Date.now() - t0) / 1000);
-          statusEl.textContent = `本地解析中：已提取 ${got} 题 · 已用 ${elapsed}s`;
-          bar.style.width = Math.round(done / total * 95) + '%';
-        }, customSrc);
-        if (!res.questions.length) {
-          setState('未发现题目');
-          const hasImg = (docImgs.get(i) || []).length > 0;
-          statusEl.textContent = hasImg
-            ? '⚠ 本地解析没切出题：这份文件以图片为主，本地规则认不了图片。识别图片试卷需在「设置」配好 API Key（会自动走 AI 视觉）；文字部分可复制到「范式导入」页'
-            : '⚠ 本地解析没切出题：可到「范式导入」页把原文粘进去（那里能看清规则怎么切）；格式特别乱时也可配 API Key 后把文件转到「范式导入」页用 AI 排一遍';
-          continue;
-        }
-        // 残缺题（选项缺字母的降级解析结果）不入库
-        const degradedCount = res.questions.filter(q => q._degraded).length;
-        res.questions = res.questions.filter(q => !q._degraded);
-        if (!res.questions.length) {
-          setState(`⚠ ${degradedCount} 题均为残缺题（选项缺字母），已全部跳过`);
-          continue;
-        }
-
-        /* 文字版 Word 里的图：跟「范式导入」页同一套【图N】占位符，按出现顺序配给题目，
-           导入后答题/解析里就能看到原文档的图（没有图的文档这段什么都不做） */
-        const docImgList = docImgs.get(i) || [];
-        if (docImgList.length) {
-          const ready = [];
-          for (const im of docImgList.slice(0, 60)) {
-            const d = im && im.dataUrl ? await Extractor.shrinkImage(im.dataUrl) : null;
-            if (d) ready.push(d);
-          }
-          let seq = 0, used = 0;
-          if (ready.length) {
-            res.questions.forEach(q => {
-              const imgs = {};
-              const put = (str) => String(str || '').replace(/[\[【]\s*图片\s*[\]】]/g, () => {
-                if (used >= ready.length) return '【图片】';
-                const token = '【图' + (++seq) + '】';
-                imgs[token] = ready[used++];
-                return token;
-              });
-              q.stem = put(q.stem);
-              if (q.explanation) q.explanation = put(q.explanation);
-              if (q.options) for (const key of Object.keys(q.options)) q.options[key] = put(q.options[key]);
-              if (Object.keys(imgs).length) q.images = imgs;
-            });
-          }
-        }
-
-        // 配套答案：按 章/节/题号 精确填入（含解析）
-        let filled = 0, explained = 0;
-        if (parsedAnswers) {
-          const r = LLM.matchAnswersStructured(res.questions, res.sections, parsedAnswers);
-          filled = r.filled; explained = r.explained;
-        }
-
-        const noAnswer = res.questions.filter(q => !q.answer).length;
-
-        const bank = {
-          id: DB.uid(),
-          name: f.name.replace(/\.(docx|doc)$/i, ''),
-          createdAt: Date.now(),
-          count: res.questions.length,
-          source: f.name,
-          sections: res.sections || null
-        };
-        res.questions.forEach(q => q.bankId = bank.id);
-        await DB.questionAddMany(res.questions);
-        await DB.bankAdd(bank);
-        const totalFilled = filled, totalExp = explained;
-        if (totalFilled) {
-          setState(`✓ ${res.questions.length} 题 · 答案填入 ${totalFilled}`);
-          toast(`提取 ${res.questions.length} 题，答案填入 ${totalFilled} 个${totalExp ? `（含 ${totalExp} 条解析）` : ''}`);
-        } else if (noAnswer > 0) {
-          setState(`✓ ${res.questions.length} 题（${noAnswer} 题缺答案）`);
-          toast(`提取 ${res.questions.length} 题，答案未匹配上，可稍后「补答案」`);
-        } else {
-          setState(`✓ ${res.questions.length} 题`);
-        }
-        // 解析报告
-        const problemsText = res.problems?.length
-          ? '；⚠ ' + res.problems.slice(0, 5).map(p => `第${p.sec}节${p.dupNos.length ? '重号' + p.dupNos.join('、') : ''}${p.missingNos.length ? (p.dupNos.length ? '·' : '') + '缺号' + p.missingNos.slice(0, 10).join('、') : ''}`).join('；')
-          : '';
-        const warn = [];
-        if (degradedCount > 0) warn.push(`自动跳过 ${degradedCount} 道残缺题`);
-        if (aFiles.length && filled === 0) warn.push('答案文件未匹配到任何题目（章节/题号对不上）');
-        statusEl.textContent = `⚡ 全部 ${res.localCount} 题本地解析（0 次 API 调用）` + (warn.length ? '；' + warn.join('；') : '') + problemsText;
-      } catch (e) {
-        console.error(e);
-        setState('失败');
-        stateEl.innerHTML = '⚠ 失败';
-        toast(f.name + '：' + e.message.slice(0, 80));
-      }
-    }
-    // 第 5 步 · 图片文件 → AI 视觉识别入库（v1.7：图片型题库的新路，OCR 的替代者）
-    if (imgFiles.length) {
-      const cfg = await LLM.getConfig();
-      if (!cfg.apiKey) {
-        for (const { i } of imgFiles) {
-          const el = rows.get(i).querySelector('.file-state');
-          el.textContent = '⚠ 需 API Key';
-        }
-        statusEl.textContent = '⚠ 图片识别需要 AI 视觉模型：先到「设置」配置 API Key 与「视觉模型」，再重新导入';
-      } else {
-        // v1.7.1：任务中心接管进度/通知栏；逐张识别逐张入库，不等全部识别完
-        const save = pieceSaver(
-          imgFiles[0].f.name.replace(/\.[a-z0-9]+$/i, '').slice(0, 40) + (imgFiles.length > 1 ? ` 等${imgFiles.length}张` : ''),
-          `图片视觉识别（${imgFiles.length} 张）`);
-        let okN = 0, failN = 0, gotTotal = 0;
-        TC.start(`AI 视觉识别 · 共 ${imgFiles.length} 张`);
-        for (let k = 0; k < imgFiles.length; k++) {
-          const { f, i } = imgFiles[k];
-          const stateEl = rows.get(i).querySelector('.file-state');
-          TC.set(k, imgFiles.length, `识别「${f.name}」· 已入库 ${gotTotal} 题`);
-          try {
-            await LLM.visionCanon([{ name: f.name, dataUrl: imgStore.get(i) }], {
-              onProgress: (done, total, note) => {
-                stateEl.textContent = note || '识别中…';
-                bar.style.width = Math.round((k + done / total) / imgFiles.length * 95) + '%';
-                TC.set(k + done / total, imgFiles.length, `识别「${f.name}」· 已入库 ${gotTotal} 题`);
-              },
-              onRetry: (att, cool, why) => { TC.note(`第 ${att}/4 次重试 · ${why || '网络波动'}${cool > 0 ? `，冷却 ${cool}s` : ''}`); },
-              onDelta: acc => { TC.delta(acc); },
-              onPiece: async (pi, tot, txt) => {
-                const got = await save.add(txt);
-                gotTotal += got;
-                if (got) TC.note(`「${f.name}」已入库 ${got} 题 · 累计 ${gotTotal}`);
-              }
-            });
-            okN++;
-            stateEl.textContent = '✓ 已识别';
-          } catch (e) {
-            console.error(e);
-            failN++;
-            stateEl.textContent = '⚠ 识别失败';
-            statusEl.textContent = `⚠ ${f.name} 识别失败：${e.message.slice(0, 100)}${failN < imgFiles.length ? '（继续识别其余图片）' : ''}`;
-            TC.note(`「${f.name}」识别失败，继续下一张`);
-          }
-        }
-        gotTotal += await save.flush(); // 收尾：没解析出题的图合并再试一次
-        const st = save.stats();
-        if (!st.total) {
-          statusEl.textContent = '⚠ 识别出了文本但没解析出题目：可到「粘贴文本导入」把识别文本人工核对后导入';
-          TC.finish(false, '识别完成，但没解析出题目');
-        } else {
-          statusEl.textContent = `✓ 视觉识别导入 ${st.total} 题（图片成功 ${okN} 张${failN ? `，失败 ${failN} 张` : ''}）`
-            + (st.noAns ? `，缺答案 ${st.noAns} 题可稍后「补答案」或 AI 解答` : '');
-          toast(`视觉识别导入 ${st.total} 题`);
-          TC.finish(failN === 0, `已入库 ${st.total} 题 · 图片成功 ${okN}/${imgFiles.length} 张`);
-        }
-      }
-    }
-
-    bar.style.width = '100%';
-    statusEl.textContent = '全部完成';
-    BG.stop(); // 导入流程结束：撤保活通知（无 AI 任务时为空操作）
-    resultEl.innerHTML = `<button class="btn primary big" onclick="App.navigate('#/home')">完成，返回题库</button>
-      <button class="btn ghost big" onclick="App.navigate('#/canon')">切题不准？到「范式导入」贴文本核对</button>
-      <div class="muted small">缺答案的题：可在题库列表点「补答案」，也可在「选题」里勾选缺答案的题，练习时点右上角 ✎ 自己填答案；✎ 面板还能改题型、选项和解析；.doc 需另存为 .docx</div>`;
-    // 第 5 步 · 图片文件 → AI 视觉识别入库（v1.7：图片型题库的新路，OCR 的替代者）
-    if (imgFiles.length) {
-      const cfg = await LLM.getConfig();
-      if (!cfg.apiKey) {
-        for (const { i } of imgFiles) {
-          const el = rows.get(i).querySelector('.file-state');
-          el.textContent = '⚠ 需 API Key';
-        }
-        statusEl.textContent = '⚠ 图片识别需要 AI 视觉模型：先到「设置」配置 API Key 与「视觉模型」，再重新导入';
-      } else {
-        // v1.7.1：任务中心接管进度/通知栏；逐张识别逐张入库，不等全部识别完
-        const save = pieceSaver(
-          imgFiles[0].f.name.replace(/\.[a-z0-9]+$/i, '').slice(0, 40) + (imgFiles.length > 1 ? ` 等${imgFiles.length}张` : ''),
-          `图片视觉识别（${imgFiles.length} 张）`);
-        let okN = 0, failN = 0, gotTotal = 0;
-        TC.start(`AI 视觉识别 · 共 ${imgFiles.length} 张`);
-        for (let k = 0; k < imgFiles.length; k++) {
-          const { f, i } = imgFiles[k];
-          const stateEl = rows.get(i).querySelector('.file-state');
-          TC.set(k, imgFiles.length, `识别「${f.name}」· 已入库 ${gotTotal} 题`);
-          try {
-            await LLM.visionCanon([{ name: f.name, dataUrl: imgStore.get(i) }], {
-              onProgress: (done, total, note) => {
-                stateEl.textContent = note || '识别中…';
-                bar.style.width = Math.round((k + done / total) / imgFiles.length * 95) + '%';
-                TC.set(k + done / total, imgFiles.length, `识别「${f.name}」· 已入库 ${gotTotal} 题`);
-              },
-              onRetry: (att, cool, why) => { TC.note(`第 ${att}/4 次重试 · ${why || '网络波动'}${cool > 0 ? `，冷却 ${cool}s` : ''}`); },
-              onDelta: acc => { TC.delta(acc); },
-              onPiece: async (pi, tot, txt) => {
-                const got = await save.add(txt);
-                gotTotal += got;
-                if (got) TC.note(`「${f.name}」已入库 ${got} 题 · 累计 ${gotTotal}`);
-              }
-            });
-            okN++;
-            stateEl.textContent = '✓ 已识别';
-          } catch (e) {
-            console.error(e);
-            failN++;
-            stateEl.textContent = '⚠ 识别失败';
-            statusEl.textContent = `⚠ ${f.name} 识别失败：${e.message.slice(0, 100)}${failN < imgFiles.length ? '（继续识别其余图片）' : ''}`;
-            TC.note(`「${f.name}」识别失败，继续下一张`);
-          }
-        }
-        gotTotal += await save.flush(); // 收尾：没解析出题的图合并再试一次
-        const st = save.stats();
-        if (!st.total) {
-          statusEl.textContent = '⚠ 识别出了文本但没解析出题目：可到「粘贴文本导入」把识别文本人工核对后导入';
-          TC.finish(false, '识别完成，但没解析出题目');
-        } else {
-          statusEl.textContent = `✓ 视觉识别导入 ${st.total} 题（图片成功 ${okN} 张${failN ? `，失败 ${failN} 张` : ''}）`
-            + (st.noAns ? `，缺答案 ${st.noAns} 题可稍后「补答案」或 AI 解答` : '');
-          toast(`视觉识别导入 ${st.total} 题`);
-          TC.finish(failN === 0, `已入库 ${st.total} 题 · 图片成功 ${okN}/${imgFiles.length} 张`);
-        }
-      }
-    }
-
-    bar.style.width = '100%';
-    statusEl.textContent = '全部完成';
-    BG.stop(); // 导入流程结束：撤保活通知（无 AI 任务时为空操作）
-    resultEl.innerHTML = `<button class="btn primary big" onclick="App.navigate('#/home')">完成，返回题库</button>
-      <button class="btn ghost big" onclick="App.navigate('#/canon')">切题不准？到「范式导入」贴文本核对</button>
-      <div class="muted small">缺答案的题：可在题库列表点「补答案」，也可在「选题」里勾选缺答案的题，练习时点右上角 ✎ 自己填答案；✎ 面板还能改题型、选项和解析；.doc 需另存为 .docx</div>`;
   }
 
   /* ================= 页面：题目列表（搜索 / 筛选 / 勾选 / 折叠） ================= */
@@ -11555,8 +11139,8 @@ const App = (() => {
         <div class="muted small" id="dset-hint" style="margin-top:8px">单个题库想单独设（题数 / 配比 / 只练某几章 / 判分时机）：到「每日一练」页点该题库右边的 ⚙</div>
       </div>
       <div class="card">
-        <div class="card-title">AI 接口（可选 · 只在两处用到）</div>
-        <p class="muted small" style="margin:0 0 10px">文字版 Word / 文本导入、答题、统计全是本地跑，不联网也不花钱，不用配这里。只有这两种情况才需要：<b>① 整页拍照或扫描的图片型文档识别</b>（要视觉模型，DeepSeek 这类纯文本模型不行）；<b>② 补答案时让 AI 解答/对位</b>。</p>
+        <div class="card-title">AI 接口（只给「补答案」用）</div>
+        <p class="muted small" style="margin:0 0 10px">导入题库、答题、统计全是本地跑，不联网也不花钱，不用配这里。只有想让 AI 帮忙<b>解答没有答案的题</b>时，才需要填下面三项。</p>
         <label class="field"><span>Base URL</span>
           <input id="set-url" value="${escapeHtml(cfg.baseUrl)}" placeholder="https://api.deepseek.com/v1">
         </label>
@@ -11576,17 +11160,6 @@ const App = (() => {
         <label class="field" id="set-model-custom-wrap" style="display:none"><span>自定义模型名</span>
           <input id="set-model" placeholder="任意 OpenAI 兼容模型名">
         </label>
-        <label class="field"><span>视觉模型（图片识别用，留空 = 跟随主模型）</span>
-          <input id="set-vmodel" value="${escapeHtml(cfg.visionModel || '')}" placeholder="如 glm-4v / qwen-vl-plus / gpt-4o-mini，需支持图片输入">
-        </label>
-        <div class="muted small">图片识别（导入图片 / 图片型 Word）走「视觉模型」：默认跟随主模型；若主模型不支持图片（如 deepseek-chat），请单独填写支持图片的模型名</div>
-        <label class="field"><span>解析并发数（1-8，越大越快，过高可能被限流）</span>
-          <input id="set-conc" type="number" min="1" max="8" value="${cfg.concurrency || 4}">
-        </label>
-        <label class="field"><span>单次费用上限（¥，0 = 不限，实耗达到即自动暂停）</span>
-          <input id="set-cap" type="number" min="0" step="0.1" value="${cfg.capYuan != null ? cfg.capYuan : 0}">
-        </label>
-        <div class="muted small">费用预估沿用已保存的单价（参考价）；上方列表来自接口 /models，选不到的模型选「自定义」手填</div>
         <div class="btn-row">
           <button class="btn ghost" id="test-btn">测试连接</button>
           <button class="btn primary" id="save-btn">保存</button>
@@ -11596,8 +11169,7 @@ const App = (() => {
       <div class="card">
         <div class="card-title">数据</div>
         <div class="btn-row">
-          <button class="btn ghost" onclick="App.navigate('#/import')">导入题库</button>
-          <button class="btn ghost" onclick="App.navigate('#/canon')">粘贴导入</button>
+          <button class="btn ghost" onclick="App.navigate('#/canon')">导入题库</button>
         </div>
         <div class="btn-row">
           <button class="btn ghost" onclick="App.clearRecords()">清空答题记录</button>
@@ -11738,12 +11310,12 @@ const App = (() => {
       model: selModel.value === '__custom'
         ? (document.getElementById('set-model').value.trim() || 'deepseek-chat')
         : selModel.value,
-      visionModel: (document.getElementById('set-vmodel')?.value || '').trim(),
-      concurrency: Math.max(1, Math.min(8, parseInt(document.getElementById('set-conc').value, 10) || 4)),
+      visionModel: cfg.visionModel || '',
+      concurrency: Math.max(1, Math.min(8, parseInt(cfg.concurrency, 10) || 4)),
       maxTokens: cfg.maxTokens != null ? cfg.maxTokens : 8192,   // 已从设置页移除，沿用旧值/默认
       priceIn: curPrice.priceIn,
       priceOut: curPrice.priceOut,
-      capYuan: Math.max(0, parseFloat(document.getElementById('set-cap').value) || 0)
+      capYuan: cfg.capYuan != null ? cfg.capYuan : 0
     });
     document.getElementById('save-btn').onclick = async () => {
       await LLM.saveConfig(readCfgForm());
@@ -12381,7 +11953,7 @@ const App = (() => {
     const allBanks = await DB.bankList();
     if (!allBanks.length) {
       view.innerHTML = `<div class="empty" style="padding:40px 0">还没有题库<br><span class="muted small">先导入一份题库，明天就有题可练</span></div>
-        <button class="btn primary big" onclick="App.navigate('#/import')">去导入</button>`;
+        <button class="btn primary big" onclick="App.navigate('#/canon')">去导入</button>`;
       return;
     }
     const banks = allBanks.filter(b => !b.frozen);
