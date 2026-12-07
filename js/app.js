@@ -541,7 +541,9 @@ const App = (() => {
         done: s.answered.size,
         correct: [...s.answered.values()].filter(a => a.correct).length,
         finished: s.finished ? 1 : 0,
-        bankName: s._seqBankName || ''
+        bankName: s._seqBankName || '',
+        /* 已答题目连同选择/对错一起存，重进顺序刷题时恢复，不再只剩题号 */
+        answered: [...s.answered.entries()].map(([qid, v]) => [qid, { userAnswer: v.userAnswer, correct: v.correct }])
       });
       return;
     }
@@ -2216,12 +2218,20 @@ const App = (() => {
     session.index = Math.max(0, Math.min(from, qs.length - 1));
     session._seqBankId = bankId;
     session._seqBankName = bank.name || '';
+    /* 恢复上次已答的选择与对错（未 reset、未刷完一轮时） */
+    if (!reset && prog && !prog.finished && Array.isArray(prog.answered)) {
+      for (const [qid, v] of prog.answered) {
+        const q = qs.find(x => x.id === qid);
+        if (q) session.answered.set(qid, { userAnswer: v.userAnswer, correct: !!v.correct, q, answer: q.answer, explanation: q.explanation });
+      }
+    }
     await seqSet(bankId, {
       index: session.index,
       total: qs.length,
-      done: reset ? 0 : ((prog && prog.done) || 0),
+      done: reset ? 0 : ((prog && prog.done) || session.answered.size),
       finished: 0,
-      bankName: bank.name || ''
+      bankName: bank.name || '',
+      answered: reset ? [] : [...session.answered.entries()].map(([qid, v]) => [qid, { userAnswer: v.userAnswer, correct: v.correct }])
     });
     navigate('#/quiz');
   }
@@ -4367,17 +4377,32 @@ const App = (() => {
 
   async function pageStats() {
     topbar('学习统计');
-    /* 记录、练习历史和题库并行读取；统计页不再串行等待。 */
-    const [summary, hist, banks] = await Promise.all([recordsSummary(), historyList(), DB.bankList()]);
+    /* 记录、练习历史、题库、收藏并行读取；统计页不再串行等待。 */
+    const [summary, hist, banks, starQs] = await Promise.all([recordsSummary(), historyList(), DB.bankList(), DB.starQuestions()]);
     const s = { total: summary.total, correct: summary.correct, byDay: summary.byDay };
     const days = Object.entries(s.byDay).sort().slice(-14);
     const max = Math.max(1, ...days.map(([, v]) => v.total));
     const week = StatsModel.recentDays(s.byDay, 7);
+    const prev = StatsModel.recentDays(s.byDay, 14).slice(0, 7);
     const weekSummary = StatsModel.periodSummary(week);
+    const prevSummary = StatsModel.periodSummary(prev);
     const weekMax = Math.max(1, ...week.map(d => d.total));
     const acc = s.total ? Math.round(s.correct / s.total * 100) : 0;
     const wrongCount = summary.wrongCount;
     const histCount = hist.length;
+    const starReady = starQs.filter(q => q.answer).length;
+    const totalQ = banks.reduce((n, b) => n + (b.count || 0), 0);
+    const practiced = Object.keys(summary.latest).length;
+    const coverage = totalQ ? Math.round(practiced / totalQ * 100) : 0;
+    const unDone = Math.max(0, totalQ - practiced);
+    const accDiff = weekSummary.total && prevSummary.total ? weekSummary.acc - prevSummary.acc : null;
+    /* 连续打卡：今天没练就从昨天往前数 */
+    const streak = (() => {
+      let n = 0; const d = new Date();
+      if (!(s.byDay[StatsModel.dayKey(d)] && s.byDay[StatsModel.dayKey(d)].total)) d.setDate(d.getDate() - 1);
+      for (;;) { const k = StatsModel.dayKey(d); if (s.byDay[k] && s.byDay[k].total) { n++; d.setDate(d.getDate() - 1); } else break; }
+      return n;
+    })();
     const view = $view();
 
     view.innerHTML = `
@@ -4386,8 +4411,8 @@ const App = (() => {
           <div><b>${acc}%</b><span>正确率</span></div>
         </div>
         <div class="overview-copy">
-          <div class="overview-title">学习概况</div>
-          <div class="overview-sub">${histCount} 次练习 · 每题按最近一次作答统计</div>
+          <div class="overview-title">刷题进度</div>
+          <div class="overview-sub">已练 ${practiced}/${totalQ} 题 · 覆盖率 ${coverage}%</div>
           <div class="overview-numbers">
             <div><b>${s.total}</b><span>累计答题</span></div>
             <div><b>${s.correct}</b><span>累计答对</span></div>
@@ -4396,14 +4421,34 @@ const App = (() => {
         </div>
       </section>
 
+      <section class="card todo-row">
+        <button class="todo-tile" onclick="App.navigate('#/wrong')">
+          <b>${wrongCount}</b><span>待复习错题</span>
+        </button>
+        <button class="todo-tile" onclick="App.navigate('#/star')">
+          <b>${starReady}</b><span>收藏待练</span>
+        </button>
+        <button class="todo-tile" onclick="App.navigate('#/quiz-setup')">
+          <b>${unDone}</b><span>还没练过</span>
+        </button>
+      </section>
+
       <section class="card study-next" id="study-next">
         <div class="section-kicker">推荐下一步</div>
         <div class="next-title">正在统计章节…</div>
         <div class="next-meta">题目多的账号要扫一遍题库，通常一秒内完成。</div>
       </section>
 
+      <section class="card bank-prog-card" id="bank-prog-card">
+        <div class="stats-section-head"><b>各库进度</b><span>已练 / 总题数</span></div>
+        <div class="stats-empty" id="prog-loading">正在统计…</div>
+      </section>
+
       <section class="card week-card">
-        <div class="stats-section-head"><b>近 7 天练习</b><span>${weekSummary.total} 题 · 正确率 ${weekSummary.acc}%</span></div>
+        <div class="stats-section-head">
+          <b>近 7 天练习</b>
+          <span>连续 ${streak} 天 · ${weekSummary.total} 题 · 正确率 ${weekSummary.acc}%</span>
+        </div>
         <div class="week-chart" role="img" aria-label="近 7 天共答 ${weekSummary.total} 题，正确率 ${weekSummary.acc}%">
           ${week.map(d => `<div class="week-day" title="${d.key}：答对 ${d.correct}/${d.total} 题">
             <span class="week-value">${d.total || ''}</span>
@@ -4411,7 +4456,9 @@ const App = (() => {
             <span class="week-weekday">${d.weekday}</span><small>${d.label}</small>
           </div>`).join('')}
         </div>
-        <div class="week-note">${weekSummary.total ? `这一周答对 ${weekSummary.correct} 题；空白日期表示没有练习。` : '近 7 天还没有练习，今天从推荐章节开始。'}</div>
+        <div class="week-note">${weekSummary.total
+          ? `本周答对 ${weekSummary.correct} 题${accDiff === null ? '' : `；正确率较上周 ${accDiff >= 0 ? '↑' : '↓'} ${Math.abs(accDiff)}%`}。`
+          : '近 7 天还没有练习，今天从推荐章节开始。'}</div>
       </section>
 
       <section class="card chapter-stats-card" id="chapter-card">
@@ -4477,6 +4524,26 @@ const App = (() => {
       if (performance.now() - since > 12) { await nextPaint(); since = performance.now(); }
     }
     if (!document.getElementById('chapter-card')) return;
+
+    /* ---- 各库刷题进度：已练 = 有最近一次作答记录的题，未练 = 总数减掉 ---- */
+    const progCard = document.getElementById('bank-prog-card');
+    if (progCard) {
+      const qBank = new Map(allQ.map(q => [q.id, q.bankId]));
+      const doneByBank = {};
+      for (const qid in summary.latest) { const bid = qBank.get(qid); if (bid) doneByBank[bid] = (doneByBank[bid] || 0) + 1; }
+      const progRows = banks.map(b => {
+        const done = doneByBank[b.id] || 0;
+        const total = b.count || 0;
+        return { b, done, total, pct: total ? Math.round(done / total * 100) : 0 };
+      }).sort((a, b) => b.total - a.total);
+      progCard.innerHTML = `
+        <div class="stats-section-head"><b>各库进度</b><span>已练 / 总题数</span></div>
+        ${progRows.length ? progRows.map(r => `
+          <button class="bank-prog-row" onclick="App.navigate('#/bank/${r.b.id}')">
+            <span class="bank-prog-top"><span class="bank-prog-name">${escapeHtml(r.b.name || '未命名')}${r.b.frozen ? '<span class="bank-tag">冻结</span>' : ''}</span><span class="bank-prog-num">${r.done}/${r.total}</span></span>
+            <span class="prog-track"><i class="prog-fill" style="width:${r.pct}%"></i></span>
+          </button>`).join('') : '<div class="stats-empty">还没有题库</div>'}`;
+    }
 
     const latest = summary.latest;
     const rows = StatsModel.chapterRows(latest, banks, allQ, { globalAcc: acc });
