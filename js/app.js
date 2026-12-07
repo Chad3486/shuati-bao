@@ -2130,9 +2130,11 @@ const App = (() => {
      每个题库各记自己的进度，不影响普通练习的「继续上次」。 */
   async function pageSeq() {
     topbar('顺序刷题', '#/home');
-    const banks = (await DB.bankList()).slice().sort((a, b) => b.createdAt - a.createdAt);
+    const allBanks = (await DB.bankList()).slice().sort((a, b) => b.createdAt - a.createdAt);
+    /* 冻结题库和每日一练一致：不参与顺序刷题 */
+    const banks = allBanks.filter(b => !b.frozen);
     if (!banks.length) {
-      $view().innerHTML = `<div class="empty" style="padding:60px 0">还没有题库<br><span class="muted small">先导入一份题库，再按题库顺序刷</span></div>`;
+      $view().innerHTML = `<div class="empty" style="padding:60px 0">${allBanks.length ? '题库都已冻结<br><span class="muted small">解冻后再参与顺序刷题</span>' : '还没有题库<br><span class="muted small">先导入一份题库，再按题库顺序刷</span>'}</div>`;
       return;
     }
     const prog = await seqAll();
@@ -2146,39 +2148,57 @@ const App = (() => {
         doneMap[b.id] = { done: vals.length, wrong: vals.filter(x => !x.correct).length };
       } catch (e) { doneMap[b.id] = { done: 0, wrong: 0 }; }
     }));
+    const avaOf = name => {
+      const s = String(name == null ? '' : name).trim();
+      let h = 0;
+      for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+      return { ch: (s[0] || '题').toUpperCase(), c: h % 6 };
+    };
     $view().innerHTML = `
       <div class="card">
         <div class="muted small" style="line-height:1.7">按题号一题接一题往下刷，<b>答完立刻给对错</b>；答对自动跳下一题，答错停下看解析。<br>
-        每个题库各自记住刷到第几题，重开 App 也接着上次继续。</div>
+        每个题库各自记住进度，重开 App 也接着上次继续。</div>
       </div>
       <div class="bank-list">
         ${banks.map(b => {
           const p = prog[b.id] || null;
-          const total = (p && p.total) || 0;
+          const total = (p && p.total) || b.count || 0;
           const pos = p ? Math.min(p.index + 1, total || 1) : 0;
           const dm = doneMap[b.id] || { done: 0, wrong: 0 };
           const finished = !!(p && p.finished);
-          const state = !p
-            ? `未开始 · 共 ${b.count || 0} 题${dm.done ? ` · 已刷 ${dm.done} 题` : ''}`
+          const meta = !p
+            ? `未开始 · 共 ${b.count || 0} 题`
             : finished
               ? `已刷完一轮 · 共 ${total} 题 · 已刷 ${dm.done} 题${dm.wrong ? ` · 错 ${dm.wrong}` : ''}`
-              : `上次刷到第 ${pos} 题 / 共 ${total} 题 · 已刷 ${dm.done} 题${dm.wrong ? ` · 错 ${dm.wrong}` : ''}`;
+              : `第 ${pos} / 共 ${total} 题 · 已刷 ${dm.done} 题${dm.wrong ? ` · 错 ${dm.wrong}` : ''}`;
+          const label = !p ? '开始刷' : finished ? '再刷一轮' : '继续刷';
+          const ava = avaOf(b.name);
           return `
-          <div class="card seq-item">
-            <div class="seq-head">
-              <b class="seq-name">${escapeHtml(b.name || '未命名题库')}</b>
-              <span class="muted small">${b.count || 0} 题</span>
+          <div class="seq-row">
+            <span class="bank-ava c${ava.c}">${escapeHtml(ava.ch)}</span>
+            <div class="seq-txt">
+              <div class="bank-name">${escapeHtml(b.name || '未命名题库')}</div>
+              <div class="bank-meta">${escapeHtml(meta)}</div>
+              ${p && !finished ? `<button class="seq-reset" data-seq-reset="${b.id}">↺ 从头刷</button>` : ''}
             </div>
-            <div class="seq-state">${escapeHtml(state)}</div>
-            <div class="btn-row" style="margin-top:10px">
-              <button class="btn primary" data-seq="${b.id}">${finished || !p ? (p && finished ? '再刷一轮' : '开始刷') : '继续刷'}</button>
-              ${p && !finished ? `<button class="btn ghost" data-seq-reset="${b.id}">从头刷</button>` : ''}
-            </div>
+            <button class="seq-go" data-seq="${b.id}">${label}</button>
           </div>`;
         }).join('')}
       </div>`;
-    $view().querySelectorAll('[data-seq], [data-seq-reset]').forEach(btn => {
-      btn.onclick = () => startSeq(btn.dataset.seq || btn.dataset.seqReset, !!(btn.dataset.seqReset));
+    $view().querySelectorAll('[data-seq]').forEach(btn => {
+      btn.onclick = () => startSeq(btn.dataset.seq, false);
+    });
+    $view().querySelectorAll('[data-seq-reset]').forEach(btn => {
+      btn.onclick = async () => {
+        const id = btn.dataset.seqReset;
+        const b = banks.find(x => x.id === id);
+        const p = (await seqAll())[id] || null;
+        const pos = p ? Math.min(p.index + 1, p.total || 1) : 1;
+        const ok = await confirmDialog(
+          `「${b ? b.name : '该题库'}」已刷到第 ${pos} 题。\n从头刷会清空这份顺序进度（答题记录保留），确定重新开始？`,
+          { title: '从头刷？', confirmText: '从头刷', danger: true });
+        if (ok) startSeq(id, true);
+      };
     });
   }
 
@@ -2742,6 +2762,23 @@ const App = (() => {
   async function starRedo() {
     const qs = (await DB.starQuestions()).filter(q => q.answer);
     if (!qs.length) return toast('收藏的题都缺答案');
+    if (!await guardUnfinishedSession()) return;
+    session = new QuizSession(qs, { shuffle: true, mode: 'star' });
+    navigate('#/quiz');
+  }
+
+  /* 只练某一个题库的错题 / 收藏（分组行内入口） */
+  async function wrongRedoBank(bankId) {
+    const muted = await wrongMutedSet();
+    const qs = (await DB.wrongQuestions()).filter(q => q.bankId === bankId && !muted.has(q.id));
+    if (!qs.length) return toast('这个题库没有错题');
+    if (!await guardUnfinishedSession()) return;
+    session = new QuizSession(qs, { shuffle: true, mode: 'wrong' });
+    navigate('#/quiz');
+  }
+  async function starRedoBank(bankId) {
+    const qs = (await DB.starQuestions()).filter(q => q.bankId === bankId && q.answer);
+    if (!qs.length) return toast('这个题库没有能练的收藏题');
     if (!await guardUnfinishedSession()) return;
     session = new QuizSession(qs, { shuffle: true, mode: 'star' });
     navigate('#/quiz');
@@ -3770,11 +3807,12 @@ const App = (() => {
     }
     return groups.map(g => `
       <section class="rev-group">
-        <button class="rev-group-head" data-rev-fold="${g.id}">
+        <div class="rev-group-head" data-rev-fold="${g.id}">
           <span class="rev-arrow">▸</span>
           <span class="rev-group-name">${escapeHtml(bankName.get(g.id) || '未知题库')}</span>
           <span class="rev-group-count">${g.items.length} 题</span>
-        </button>
+          <button class="rev-go" data-rev-go="${g.id}" data-rev-starred="${starred ? 1 : 0}">${starred ? '练收藏' : '练错题'}</button>
+        </div>
         <div class="rev-group-body" id="rev-body-${g.id}" style="display:none">
           ${g.items.map(q => `
             <article class="wrong-card review-question" onclick="App.openQuestionDetail('${q.id}')">
@@ -3796,16 +3834,25 @@ const App = (() => {
       </section>`).join('');
   }
 
-  /* 分组折叠绑定：点库头切换展开/收起 */
+  /* 分组折叠绑定：点库头切换展开/收起；行内「练错题/练收藏」按钮单独走 */
   function bindReviewFolds() {
-    $view().querySelectorAll('[data-rev-fold]').forEach(btn => {
-      btn.onclick = () => {
-        const body = document.getElementById('rev-body-' + btn.dataset.revFold);
+    $view().querySelectorAll('[data-rev-fold]').forEach(el => {
+      el.onclick = (e) => {
+        if (e.target.closest('[data-rev-go]')) return;
+        const body = document.getElementById('rev-body-' + el.dataset.revFold);
         if (!body) return;
         const open = body.style.display !== 'none';
         body.style.display = open ? 'none' : '';
-        const arrow = btn.querySelector('.rev-arrow');
+        const arrow = el.querySelector('.rev-arrow');
         if (arrow) arrow.textContent = open ? '▸' : '▾';
+      };
+    });
+    $view().querySelectorAll('[data-rev-go]').forEach(btn => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        const starred = btn.dataset.revStarred === '1';
+        if (starred) starRedoBank(btn.dataset.revGo);
+        else wrongRedoBank(btn.dataset.revGo);
       };
     });
   }
@@ -5964,7 +6011,7 @@ const App = (() => {
     document.body.appendChild(mask);
   }
 
-  return { init, navigate, startBank, delBank, renameBank, bankMenu, wrongRedo, starRedo, replay, finishQuiz, clearProgress, resumeLast, clearRecords, examWrongRedo, startSearchPractice, historyClear, openAudit, dailyBank, openQuestionDetail, startSeq, toast };
+  return { init, navigate, startBank, delBank, renameBank, bankMenu, wrongRedo, starRedo, wrongRedoBank, starRedoBank, replay, finishQuiz, clearProgress, resumeLast, clearRecords, examWrongRedo, startSearchPractice, historyClear, openAudit, dailyBank, openQuestionDetail, startSeq, toast };
 })();
 
 document.addEventListener('DOMContentLoaded', App.init);
