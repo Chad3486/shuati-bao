@@ -497,20 +497,28 @@ C. IGBT
       //    （如「U≈E=4.44fNΦ」里的 E、F）会被当成答案字母，答出「AEF」这种假答案
       let rest = s, forcedType = null, markerOnly = false;
       {
-        // 「【图1】」是图片占位符，不是题型/答案/解析标记，必须留原样（否则会被当未知标记吞掉）
-        const MARK_RE = /[【\[]\s*(?!图\s*\d+\s*[】\]])([^】\]]{1,12}?)\s*[】\]]/g;
+        /* 只认白名单里的标记：题型 / 答案 / 解析。
+           题目正文里大量出现「【图片】」「【图3】」「【e-2te(t)】」「【(jΩ+2)(jΩ+3)】」这类方括号，
+           它们是内容（图片位、公式），不是标记——旧版把任意【…】都当标记，既把它从题干里
+           揪掉，又在预览里刷出一屏「未识别的标记」。现在非白名单的一律原样留着，也不提示。 */
+        const MARK_RE = /[【\[]\s*([^】\]]{1,12}?)\s*[】\]]/g;
         const marks = [];
         let mk;
         while ((mk = MARK_RE.exec(s)) !== null) {
           marks.push({ key: mk[1].replace(/\s/g, ''), start: mk.index, bodyStart: MARK_RE.lastIndex });
           if (MARK_RE.lastIndex === mk.index) MARK_RE.lastIndex++;   // 防御：零宽匹配死循环
         }
-        if (marks.length) {
-          rest = s.slice(0, marks[0].start).trim();                  // 第一个标记之前的文字
-          for (let k = 0; k < marks.length; k++) {
-            const stop = k + 1 < marks.length ? marks[k + 1].start : s.length;
-            const body = s.slice(marks[k].bodyStart, stop).trim();
-            const key = marks[k].key;
+        const known = (key) => !!TYPE_ALIAS[key]
+          || /^(参考答案|正确答案|答案)$/.test(key)
+          || /^(答案解析|解析|解释|说明)$/.test(key);
+        const hits = marks.filter(m => known(m.key));
+        if (hits.length) {
+          rest = s.slice(0, hits[0].start).trim();                   // 第一个真标记之前的文字
+          for (let k = 0; k < hits.length; k++) {
+            /* 正文只截到下一条「真标记」为止：中间夹着的【图片】/【公式】原样留在 body 里 */
+            const stop = k + 1 < hits.length ? hits[k + 1].start : s.length;
+            const body = s.slice(hits[k].bodyStart, stop).trim();
+            const key = hits[k].key;
             if (TYPE_ALIAS[key]) {
               // 首个标记是题型 → 其后的正文继续按题干/选项处理
               if (k === 0) { forcedType = TYPE_ALIAS[key]; rest = (rest ? rest + ' ' : '') + body; }
@@ -519,12 +527,9 @@ C. IGBT
               else warn(ln, '答案出现在题目之外，已忽略');
             } else if (/^(答案解析|解析|解释|说明)$/.test(key)) {
               if (cur) cur.expLines.push(body); else warn(ln, '解析出现在题目之外，已忽略');
-            } else {
-              warn(ln, `未识别的标记「【${key}】」，已忽略标记`);
-              rest = (rest ? rest + ' ' : '') + body;
             }
           }
-          markerOnly = !rest;   // 整行只有答案/解析标记 → 不是题干行
+          markerOnly = !rest;                                        // 整行只有答案/解析标记 → 不是题干行
         }
       }
       if (markerOnly) continue;

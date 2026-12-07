@@ -9,7 +9,8 @@ const Extractor = (() => {
   function htmlToPlainText(html) {
     const ta = document.createElement('textarea');
     ta.innerHTML = html
-      .replace(/<img[^>]*>/gi, '\n[图片]\n')
+      // 图片位保持「行内」：题干「如图所示▣，……」里的图不能因为换行被挤到选项后面
+      .replace(/<img[^>]*>/gi, ' [图片] ')
       .replace(/<br\s*\/?>/gi, '\n')
       // v1.8.17：表格同一行的单元格用 \t 连接。原来逐格成行，会把「题号|答案」速查表
       // 拆成一列数字一列字母，字母行还会被 detectNoiseLines 当重复短行删掉 → 速查表全丢

@@ -2037,7 +2037,8 @@ const Extractor = (() => {
   function htmlToPlainText(html) {
     const ta = document.createElement('textarea');
     ta.innerHTML = html
-      .replace(/<img[^>]*>/gi, '\n[图片]\n')
+      // 图片位保持「行内」：题干「如图所示▣，……」里的图不能因为换行被挤到选项后面
+      .replace(/<img[^>]*>/gi, ' [图片] ')
       .replace(/<br\s*\/?>/gi, '\n')
       // v1.8.17：表格同一行的单元格用 \t 连接。原来逐格成行，会把「题号|答案」速查表
       // 拆成一列数字一列字母，字母行还会被 detectNoiseLines 当重复短行删掉 → 速查表全丢
@@ -4471,20 +4472,28 @@ C. IGBT
       //    （如「U≈E=4.44fNΦ」里的 E、F）会被当成答案字母，答出「AEF」这种假答案
       let rest = s, forcedType = null, markerOnly = false;
       {
-        // 「【图1】」是图片占位符，不是题型/答案/解析标记，必须留原样（否则会被当未知标记吞掉）
-        const MARK_RE = /[【\[]\s*(?!图\s*\d+\s*[】\]])([^】\]]{1,12}?)\s*[】\]]/g;
+        /* 只认白名单里的标记：题型 / 答案 / 解析。
+           题目正文里大量出现「【图片】」「【图3】」「【e-2te(t)】」「【(jΩ+2)(jΩ+3)】」这类方括号，
+           它们是内容（图片位、公式），不是标记——旧版把任意【…】都当标记，既把它从题干里
+           揪掉，又在预览里刷出一屏「未识别的标记」。现在非白名单的一律原样留着，也不提示。 */
+        const MARK_RE = /[【\[]\s*([^】\]]{1,12}?)\s*[】\]]/g;
         const marks = [];
         let mk;
         while ((mk = MARK_RE.exec(s)) !== null) {
           marks.push({ key: mk[1].replace(/\s/g, ''), start: mk.index, bodyStart: MARK_RE.lastIndex });
           if (MARK_RE.lastIndex === mk.index) MARK_RE.lastIndex++;   // 防御：零宽匹配死循环
         }
-        if (marks.length) {
-          rest = s.slice(0, marks[0].start).trim();                  // 第一个标记之前的文字
-          for (let k = 0; k < marks.length; k++) {
-            const stop = k + 1 < marks.length ? marks[k + 1].start : s.length;
-            const body = s.slice(marks[k].bodyStart, stop).trim();
-            const key = marks[k].key;
+        const known = (key) => !!TYPE_ALIAS[key]
+          || /^(参考答案|正确答案|答案)$/.test(key)
+          || /^(答案解析|解析|解释|说明)$/.test(key);
+        const hits = marks.filter(m => known(m.key));
+        if (hits.length) {
+          rest = s.slice(0, hits[0].start).trim();                   // 第一个真标记之前的文字
+          for (let k = 0; k < hits.length; k++) {
+            /* 正文只截到下一条「真标记」为止：中间夹着的【图片】/【公式】原样留在 body 里 */
+            const stop = k + 1 < hits.length ? hits[k + 1].start : s.length;
+            const body = s.slice(hits[k].bodyStart, stop).trim();
+            const key = hits[k].key;
             if (TYPE_ALIAS[key]) {
               // 首个标记是题型 → 其后的正文继续按题干/选项处理
               if (k === 0) { forcedType = TYPE_ALIAS[key]; rest = (rest ? rest + ' ' : '') + body; }
@@ -4493,12 +4502,9 @@ C. IGBT
               else warn(ln, '答案出现在题目之外，已忽略');
             } else if (/^(答案解析|解析|解释|说明)$/.test(key)) {
               if (cur) cur.expLines.push(body); else warn(ln, '解析出现在题目之外，已忽略');
-            } else {
-              warn(ln, `未识别的标记「【${key}】」，已忽略标记`);
-              rest = (rest ? rest + ' ' : '') + body;
             }
           }
-          markerOnly = !rest;   // 整行只有答案/解析标记 → 不是题干行
+          markerOnly = !rest;                                        // 整行只有答案/解析标记 → 不是题干行
         }
       }
       if (markerOnly) continue;
@@ -7547,20 +7553,12 @@ const App = (() => {
     $view().innerHTML = `
       <div class="card">
         <div class="card-title">导入题目</div>
-        <p class="muted small">一题一块、答案写在题里（<b>答案：B</b>），导入时不需要答案对齐。选 Word 会本地提取并按规则排好；排得不对就点「✨ AI 整理格式」。</p>
+        <p class="muted small">一题一块、答案写在题里（<b>答案：B</b>），导入时不需要答案对齐。选 Word 会本地提取并按规则排好，<b>文档里的图片会跟着题目一起导入</b>，粘贴文本也不用管图。</p>
         <div class="btn-row">
-          <button class="btn ghost" id="canon-ai-conv">📄 选择 Word / 文本文件</button>
-          <button class="btn primary" id="canon-tidy">✨ AI 整理格式</button>
+          <button class="btn primary" id="canon-ai-conv">📄 选择 Word / 文本文件</button>
         </div>
         <input type="file" id="canon-ai-file" multiple accept=".docx,.doc,.txt,.md" style="display:none">
         <textarea id="canon-text" class="canon-area" style="margin-top:10px" placeholder="把题目文字粘到这里…&#10;&#10;【单选】1. 电力二极管属于（ ）器件。&#10;A. 不可控器件&#10;B. 半控器件&#10;答案：B"></textarea>
-        <div class="chips" style="margin-top:8px">
-          <button class="chip" id="canon-drop-material">剔除材料题</button>
-          <button class="chip" id="canon-img">🖼 插入图片</button>
-        </div>
-        <input type="file" id="canon-img-file" accept="image/*" multiple style="display:none">
-        <div class="muted small" id="canon-img-status"></div>
-        <div class="muted small" id="canon-tidy-status"></div>
         <div class="muted small" id="canon-file-status"></div>
         <button class="btn primary big" id="canon-check" style="margin-top:10px">解析预览</button>
         <div class="canon-links">
@@ -7608,105 +7606,66 @@ const App = (() => {
       importStatus.textContent = '';
       docxStatus.textContent = '';
       imgMap = {};
-      DB.metaSet('canonImgs', {});
-      if (imgStatus) imgStatus.textContent = '';
     };
 
-    /* ---- ✨ AI 整理格式：把文本框里的文字交给 AI 重排成范式（只改排版，答案照抄原卷） ---- */
-    const tidyStatus = document.getElementById('canon-tidy-status');
-    const dropMatBtn = document.getElementById('canon-drop-material');
-    const DROP_MAT_RULE = `7. 材料题整组剔除：遇到「资料分析 / 阅读理解 / 篇章阅读 / 案例分析 / 共用一段材料下的① ② ③ 小题」这类必须先读一大段材料才能作答的题，整组都不要输出（题干里有「根据上述资料」「阅读以下材料」「材料一」「（一）」「回答X~Y题」的都算）。其它题照常输出。`;
-    let dropMat = true;   // 默认开：这类题本来就不方便做
-    const paintDropMat = () => dropMatBtn.classList.toggle('on', !!dropMat);
-    paintDropMat();
-    (async () => {
-      const v = await DB.metaGet('aiDropMaterial');
-      if (v === null || v === undefined) return;
-      dropMat = !!v;
-      paintDropMat();
-    })();
-    dropMatBtn.onclick = async () => {
-      dropMat = !dropMat;
-      await DB.metaSet('aiDropMaterial', dropMat);
-      paintDropMat();
-      toast(dropMat ? '已开启：材料题会被剔除' : '已关闭：材料题也会保留');
-    };
-
-    /* ---- 🖼 插入图片（v1.13.1）----
-       点按钮选图 → 本地压到长边 1100px 的 JPEG（手机相册原图几 MB，压完 100KB 上下）→
-       在光标处插入「【图N】」占位符，图片本体临时存在 meta.canonImgs；
-       点「导入题库」时把用到的占位符连同图片一起塞进题目对象，答题/复习/详情都能看到图。 */
-    const imgStatus = document.getElementById('canon-img-status');
-    const imgInput = document.getElementById('canon-img-file');
+    /* ---- 文档里的图片：不用手插，Word 里的图自己跟着题目走 ----
+       mammoth 抽取时会把正文里每张图换成 [图片] 标记，图片本体按顺序收在 images 里；
+       这里把「第 N 个 [图片] / 【图片】」换成【图N】，图片压成 JPEG 后存进 imgMap，
+       点「导入题库」时把题目里真正用到的图塞进题目对象，答题/解析/错题里都能看到图。
+       旧版曾提供「🖼 插入图片」手动插图，占空间又和文本对不上，已删除；这里顺手把旧残留清掉。 */
     let imgMap = {};
-    const imgReady = DB.metaGet('canonImgs').then(v => { imgMap = (v && typeof v === 'object') ? v : {}; paintImg(); });
-    function imgBytes() { let n = 0; for (const k in imgMap) n += String(imgMap[k] || '').length; return n; }
-    function paintImg() {
-      const n = Object.keys(imgMap).length;
-      imgStatus.textContent = n
-        ? ('已插入 ' + n + ' 张图（约 ' + Math.round(imgBytes() / 1024) + ' KB），导入时会跟着题目一起存进题库')
-        : '';
+    /* 旧版「手动插图」把图堆在 meta.canonImgs 里，升级后清掉，别让几 MB base64 白占着 */
+    try {
+      DB.metaGet('canonImgs').then(v => {
+        if (v && typeof v === 'object' && Object.keys(v).length) DB.metaSet('canonImgs', {});
+      });
+    } catch (e) { /* 读不到就算了 */ }
+
+    /* 图片压到长边 1200px 的 JPEG：公式/电路图要的是看得清，不是原图 */
+    function shrinkDataUrl(dataUrl) {
+      return new Promise((resolve) => {
+        const img = new Image();
+        img.onload = () => {
+          try {
+            const maxSide = 1200;
+            const w0 = img.naturalWidth || 1, h0 = img.naturalHeight || 1;
+            const scale = Math.min(1, maxSide / Math.max(w0, h0));
+            if (scale === 1 && /^data:image\/jpeg/.test(dataUrl) && dataUrl.length < 200 * 1024) return resolve(dataUrl);
+            const cv = document.createElement('canvas');
+            cv.width = Math.max(1, Math.round(w0 * scale));
+            cv.height = Math.max(1, Math.round(h0 * scale));
+            const ctx = cv.getContext('2d');
+            ctx.fillStyle = '#fff';
+            ctx.fillRect(0, 0, cv.width, cv.height);
+            ctx.drawImage(img, 0, 0, cv.width, cv.height);
+            resolve(cv.toDataURL('image/jpeg', 0.85));
+          } catch (e) { resolve(dataUrl); }
+        };
+        img.onerror = () => resolve(null);
+        img.src = dataUrl;
+      });
     }
-    async function shrinkImage(file) {
-      const url = URL.createObjectURL(file);
-      try {
-        const img = await new Promise((res, rej) => {
-          const i = new Image();
-          i.onload = () => res(i);
-          i.onerror = () => rej(new Error('图片打不开'));
-          i.src = url;
-        });
-        const maxSide = 1100;
-        const w0 = img.naturalWidth || 1, h0 = img.naturalHeight || 1;
-        const scale = Math.min(1, maxSide / Math.max(w0, h0));
-        const cv = document.createElement('canvas');
-        cv.width = Math.max(1, Math.round(w0 * scale));
-        cv.height = Math.max(1, Math.round(h0 * scale));
-        const ctx = cv.getContext('2d');
-        ctx.fillStyle = '#fff';
-        ctx.fillRect(0, 0, cv.width, cv.height);
-        ctx.drawImage(img, 0, 0, cv.width, cv.height);
-        let out = cv.toDataURL('image/jpeg', 0.9);
-        if (out.length > 260 * 1024) out = cv.toDataURL('image/jpeg', 0.65);
-        return out;
-      } finally { URL.revokeObjectURL(url); }
-    }
-    function insertAtCursor(txt) {
-      const st = typeof ta.selectionStart === 'number' ? ta.selectionStart : ta.value.length;
-      const en = typeof ta.selectionEnd === 'number' ? ta.selectionEnd : st;
-      const pre = ta.value.slice(0, st), post = ta.value.slice(en);
-      const before = (pre && pre.charAt(pre.length - 1) !== '\n') ? '\n' : '';
-      const after = (post && post.charAt(0) !== '\n') ? '\n' : '';
-      ta.value = pre + before + txt + after + post;
-      const pos = (pre + before + txt).length;
-      ta.focus();
-      ta.setSelectionRange(pos, pos);
-      invalidate();
-    }
-    document.getElementById('canon-img').onclick = () => imgInput.click();
-    imgInput.onchange = async () => {
-      const files = [...imgInput.files];
-      imgInput.value = '';
-      if (!files.length) return;
-      await imgReady;
-      imgStatus.textContent = '正在压缩图片…';
-      let added = 0, failed = 0;
-      for (const f of files) {
-        try {
-          const data = await shrinkImage(f);
-          let n = Object.keys(imgMap).length;
-          let token = '';
-          do { n++; token = '【图' + n + '】'; } while (imgMap[token]);
-          imgMap[token] = data;
-          insertAtCursor(token);
-          added++;
-        } catch (e) { failed++; }
+
+    /* 把文本里的图片位按出现顺序换成【图N】，并把对应的图登记到 imgMap。
+       返回 { text, used }，used 是这次真正带上的图片张数。 */
+    async function attachDocImages(text, images) {
+      if (!images || !images.length) return { text, used: 0 };
+      const ready = [];
+      for (const im of images.slice(0, 60)) {
+        const d = im && im.dataUrl ? await shrinkDataUrl(im.dataUrl) : null;
+        if (d) ready.push(d);
       }
-      await DB.metaSet('canonImgs', imgMap);
-      paintImg();
-      if (added) toast(added + ' 张图片已插入，导入时跟着题目一起存');
-      if (failed) toast(failed + ' 张没读出来，换成 JPG / PNG 再试');
-    };
+      if (!ready.length) return { text, used: 0 };
+      let k = 0;
+      let seq = Object.keys(imgMap).length;
+      const out = String(text || '').replace(/[\[【]\s*图片\s*[\]】]/g, () => {
+        if (k >= ready.length) return '【图片】';      // 图不够（抽取漏图）就留原标记，不当标记吞掉
+        const token = '【图' + (++seq) + '】';
+        imgMap[token] = ready[k++];
+        return token;
+      });
+      return { text: out, used: k };
+    }
 
     /* 把题目里出现的占位符对应的图片打包（只存真正用到的，避免垃圾数据） */
     function pickImgs(q) {
@@ -7715,82 +7674,6 @@ const App = (() => {
       for (const k in imgMap) if (all.indexOf(k) >= 0) out[k] = imgMap[k];
       return Object.keys(out).length ? out : null;
     }
-
-    document.getElementById('canon-tidy').onclick = async () => {
-      const raw = ta.value.trim();
-      if (raw.length < 20) { tidyStatus.textContent = '⚠ 先把要整理的题目文字贴进上面文本框'; toast('先贴入题目文字'); return; }
-      const cfg = await LLM.getConfig();
-      if (!cfg.apiKey) {
-        tidyStatus.textContent = '⚠ 还没配置 AI 接口：到「我的 → 设置」填 Base URL 和 API Key，再回来点这个按钮';
-        toast('先到「设置」配置 API Key');
-        return;
-      }
-      const btn = document.getElementById('canon-tidy');
-      btn.disabled = true;
-      const orig = ta.value;
-      try {
-        // 按空行切成 ~3000 字一片，片内原样交给 AI（不先本地清洗，否则题号会被并掉）
-        const CH = 3000;
-        const paras = raw.split(/\n{2,}/);
-        const chunks = [];
-        let buf = [];
-        let size = 0;
-        for (const p0 of paras) {
-          buf.push(p0); size += p0.length + 1;
-          if (size >= CH) { chunks.push(buf.join('\n\n')); buf = []; size = 0; }
-        }
-        if (buf.length) chunks.push(buf.join('\n\n'));
-        const TIDY_PROMPT = `你是题库排版助手。用户贴进来的是从试卷/考试系统导出的题目文字，排版被压坏了：
-题号、选项、答案、解析可能黏在一起，题号可能是「第1题（0.5分）」也可能是「1.」。
-请把内容重排成「范式」格式后输出，除此之外什么都不要做。
-
-范式格式（每题一块）：
-【单选】1. 题干原文
-A. 选项原文
-B. 选项原文
-答案：B
-解析：解析原文
-
-要求：
-1. 题干、选项、解析一律照抄原文，一个字都不要改写、不要补全、不要翻译。
-2. 题号从 1 开始连续编号；原卷的「第N题（0.5分）」只当题号，不要写进题干。
-3. 答案只从原文里抄：遇到「【您的答案：C　正确答案：A】」时，只用「正确答案」的字母（这里取 A），绝不能把「您的答案」当成正确答案。
-4. 判断题答案写成「答案：对」或「答案：错」；多选题答案连写（如 答案：ABD）。
-5. 原文没有答案就留空，不要自己推理；拿不准的题宁可不写答案。
-6. 原文里形如「【图N】」的是图片占位符（用户插入的图），必须原样保留在它所在的题目里：不要删除、不要改编号、不要挪到别的题。
-7. 只输出范式文本，不要解释、不要代码块、不要序号说明。
-${dropMat ? DROP_MAT_RULE : ''}`;
-
-        const parts = [];
-        for (let i = 0; i < chunks.length; i++) {
-          tidyStatus.textContent = `AI 整理中… ${i + 1}/${chunks.length}`;
-          const out = await LLM.chat([
-            { role: 'system', content: TIDY_PROMPT },
-            { role: 'user', content: chunks[i] }
-          ], {
-            onRetry: (att, cool, why) => { tidyStatus.textContent = `第 ${att}/4 次重试 · ${why || '网络波动'}`; },
-            onDelta: acc => { tidyStatus.textContent = `AI 整理中… ${i + 1}/${chunks.length}（已生成 ${acc.length} 字）`; }
-          });
-          const t = String(out || '').trim();
-          if (t) parts.push(t);
-        }
-        if (!parts.length) throw new Error('AI 没有返回内容');
-        ta.value = parts.join('\n\n');
-        invalidate();
-        const r = runCheck();
-        const st = r ? r.stats : null;
-        if (!st || !st.total) {
-          ta.value = orig;
-          throw new Error('AI 整理后没解析出题目，已还原原文（可改用本地转换或手动整理）');
-        }
-        tidyStatus.textContent = `✓ AI 整理完成：${st.total} 题 · 有答案 ${st.answered} · 缺答案 ${st.missing}。核对无误后点下面「导入题库」`;
-        toast(`已整理成范式：${st.total} 题`);
-      } catch (e) {
-        tidyStatus.textContent = '⚠ ' + String(e.message || e).slice(0, 140);
-      } finally {
-        btn.disabled = false;
-      }
-    };
 
     document.getElementById('canon-check').onclick = () => runCheck();
 
@@ -7803,6 +7686,16 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
       const s = r.stats;
       const typeStr = Object.keys(s.byType).filter(k => s.byType[k])
         .map(k => `${Canon.TYPE_LABEL[k]} ${s.byType[k]}`).join(' · ');
+      /* 同类提示合并成一条：同一句「未识别的标记…」刷 18 遍只会让人以为出了大事 */
+      const warnGroups = (() => {
+        const out = [];
+        for (const w of r.warns) {
+          const msg = String(w.msg || '');
+          const hit = out.find(x => x.msg === msg);
+          if (hit) { hit.n++; hit.lines.push(w.line); } else out.push({ msg, n: 1, lines: [w.line] });
+        }
+        return out;
+      })();
       reportCard.style.display = '';
       reportBody.innerHTML = `
         <div class="canon-stats">
@@ -7819,10 +7712,10 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
           ${r.errors.slice(0, 30).map(e => `<div class="canon-issue"><span class="ln">第${e.line}行</span>${escapeHtml(e.msg)}</div>`).join('')}
           ${r.errors.length > 30 ? '<div class="muted small">…仅显示前 30 条</div>' : ''}
         </div>` : ''}
-        ${r.warns.length ? `<div class="canon-issues">
+        ${warnGroups.length ? `<div class="canon-issues">
           <div class="canon-issue-title">提示 ${r.warns.length} 处（不影响导入）</div>
-          ${r.warns.slice(0, 20).map(e => `<div class="canon-issue"><span class="ln">第${e.line}行</span>${escapeHtml(e.msg)}</div>`).join('')}
-          ${r.warns.length > 20 ? '<div class="muted small">…仅显示前 20 条</div>' : ''}
+          ${warnGroups.slice(0, 6).map(g => `<div class="canon-issue"><span class="ln">第${g.lines[0]}行${g.n > 1 ? ' 等 ' + g.n + ' 处' : ''}</span>${escapeHtml(g.msg)}</div>`).join('')}
+          ${warnGroups.length > 6 ? `<div class="muted small">…另有 ${warnGroups.length - 6} 类提示，都是同一套规则</div>` : ''}
         </div>` : ''}`;
 
       return r;
@@ -7840,10 +7733,15 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
       aiConvBtn.disabled = true;
       fileStatus.textContent = '正在提取文字…';
       try {
-        let all = '';
+        let all = '', imgUsed = 0;
+        imgMap = {};
         for (const f of files) {
           const r = await Extractor.extractFull(f);
-          if (r && r.text) all += (all ? '\n\n' : '') + r.text;
+          if (!r || !r.text) continue;
+          /* 每份文件单独配对：它正文里的第 N 个图片位 → 它自己的第 N 张图 */
+          const att = await attachDocImages(r.text, r.images || []);
+          imgUsed += att.used;
+          all += (all ? '\n\n' : '') + att.text;
         }
         if (!all.trim()) throw new Error('文件里没读到文字（可能是图片型文档）：请到「导入题库」页用 AI 视觉识别');
         const res = Canon.convert(all);
@@ -7851,7 +7749,8 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
         invalidate();
         const st = res.stats;
         fileStatus.textContent = `✓ 已提取并本地排成范式：${st.total} 题 · 答案 ${st.answered} · 缺答案 ${st.missing}`
-          + `。排得不对就点「✨ AI 整理格式」，没问题直接「解析预览」`;
+          + (imgUsed ? ` · 带上 ${imgUsed} 张图` : '')
+          + `。没问题直接「解析预览」`;
       } catch (e) {
         fileStatus.textContent = '⚠ ' + String(e.message || e).slice(0, 140);
       } finally {
@@ -7860,7 +7759,6 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
     };
 
     document.getElementById('canon-import').onclick = async () => {
-      await imgReady;
       const r = canonParsed || runCheck();
       if (!r) return;
       if (!r.stats.total) {

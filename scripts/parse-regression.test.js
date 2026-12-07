@@ -166,3 +166,22 @@ D. 4 A
   assert.strictEqual(q.answer, 'B');
   assert.strictEqual((r.warnings || []).filter((w) => /图/.test(String(w))).length, 0);
 });
+
+/* ---- 正文里的方括号是「内容」不是「标记」----
+   截图事故：一份信号与系统的题里到处是「【图片】」和「【e-2te(t)】」「【(jΩ+2)(jΩ+3)】」，
+   旧版把任意【…】都当题型/答案/解析标记，结果既把它们从题干里揪掉，又在预览里刷出
+   18 条「未识别的标记」。现在只有题型/答案/解析走标记逻辑，其余原样保留、不提示。 */
+test('【图片】/【公式】类方括号原样留在题干，且不产生提示', () => {
+  const r = parse(`1. 已知信号【图片】，求 e-2te(t) 的拉氏变换？【e-2te(t)】
+A. 1/(s+2)
+B. 1/s
+答案：A
+解析：见【(jΩ+2)(jΩ+3)】一节。`);
+  assert.strictEqual(r.questions.length, 1);
+  const q = r.questions[0];
+  assert.match(q.stem, /【图片】/);
+  assert.match(q.stem, /【e-2te\(t\)】/);
+  assert.match(q.explanation, /【\(jΩ\+2\)\(jΩ\+3\)】/);
+  assert.strictEqual(q.answer, 'A');
+  assert.deepStrictEqual((r.warns || []).map((w) => w.msg), []);
+});
