@@ -4607,8 +4607,6 @@ const App = (() => {
         <div class="card-title">数据</div>
         <div class="btn-row">
           <button class="btn ghost" onclick="App.navigate('#/canon')">导入题库</button>
-        </div>
-        <div class="btn-row">
           <button class="btn ghost" onclick="App.clearRecords()">清空答题记录</button>
         </div>
       </div>
