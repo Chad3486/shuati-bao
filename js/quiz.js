@@ -235,7 +235,15 @@ class QuizSession {
     }
     const s = new QuizSession(qs, { shuffle: false, exam: data.exam, minutes: data.minutes, deadline: data.deadline, mode: data.mode || null });
     s.index = Math.min(data.index || 0, Math.max(0, qs.length - 1));
-    if (data.elapsed > 0) s.startTime = Date.now() - data.elapsed * 1000;
+    const elapsed = data.elapsed > 0 ? data.elapsed : 0;
+    if (elapsed > 0) s.startTime = Date.now() - elapsed * 1000;
+    /* 考试会话恢复：锁屏 / 切后台 / 进程重启期间不计作答时长，按「原时长 - 已用时间」
+       重算截止点。否则旧 deadline 早已过去，一进答题页就被倒计时自动交卷，表现为
+       「答着答着莫名其妙结束了、不知干到哪去」。不限时考试（minutes=0）不动。 */
+    if (s.exam && s.minutes) {
+      const remain = Math.max(0, s.minutes * 60000 - elapsed * 1000);
+      s.deadline = remain ? Date.now() + remain : 0;
+    }
     s.graded = !!data.graded;
     s.recite = !!data.recite;
     // v1.8.33：恢复「每日一练」身份，续做做完照样计入今天的完成数

@@ -86,6 +86,31 @@ test('考试身份也一起记住（交卷后结果页不误判）', async () =>
   assert.strictEqual(back.inExam, true);
 });
 
+test('考试会话恢复时按剩余时间重算截止点，不会因旧 deadline 已过被自动交卷', async () => {
+  const qs = makeQs(5);
+  // 10 分钟考试，已用 8 分钟；存档里的 deadline 是旧时间点（模拟锁屏/重启后回来）
+  const s = new QuizSession(qs, { shuffle: false, exam: true, minutes: 10 });
+  s.startTime = Date.now() - 8 * 60 * 1000;
+  const data = s.serialize();
+  const past = Date.now() - 60 * 1000;
+  data.deadline = past; // 旧 deadline 已过一分钟
+  const back = await QuizSession.restore(data);
+  assert.strictEqual(back.exam, true);
+  // 剩余约 2 分钟，截止点必须在未来，不能是那个已经过去的旧 deadline
+  assert.ok(back.deadline > Date.now(), '恢复后 deadline 不能停留在过去');
+  assert.ok(back.deadline - Date.now() <= 3 * 60 * 1000, '剩余时间应按原时长-已用时间重算');
+});
+
+test('考试已超时的旧进度恢复后 deadline 置 0（不限时兜底），不残留过去时间点', async () => {
+  const qs = makeQs(3);
+  const s = new QuizSession(qs, { shuffle: false, exam: true, minutes: 5 });
+  s.startTime = Date.now() - 9 * 60 * 1000; // 已用 9 分钟 > 5 分钟
+  const data = s.serialize();
+  data.deadline = Date.now() - 60 * 1000;
+  const back = await QuizSession.restore(data);
+  assert.strictEqual(back.deadline, 0);
+});
+
 test('fromBanks 复用设置页题目缓存，填空筛选正确且不再读库', async () => {
   const qs = [
     { id: 'fill-ok', bankId: 'cache-bank', type: 'fill', stem: '填空：晶闸管的三个电极', options: null, answer: '阳极|||阴极|||门极', secIdx: 1 },

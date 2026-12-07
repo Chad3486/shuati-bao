@@ -503,27 +503,48 @@ const App = (() => {
 
   /* ---- 断点续做：进度自动保存 ---- */
   let _saveTimer = null;
+  async function persistNow() {
+    const s = session;
+    if (!s || !s.list.length) return;
+    try {
+      await DB.metaSet('lastSession', s.serialize());
+      /* v1.8.33：每日一练整组都答完了、但用户没点「完成」就退出去 —— 也算做完，
+         当场落记录 + 标今天已完成（否则回到每日一练页还是「开始」，用户会觉得没算数）。 */
+      if (s._daily && !s._recorded && !s.exam && s.answered.size >= s.list.length) {
+        await recordSession(s, true);
+      }
+    } catch (e) { /* 静默 */ }
+  }
   function saveProgress() {
     if (!session || !session.list.length) return;
     clearTimeout(_saveTimer);
-    _saveTimer = setTimeout(async () => {
-      try {
-        const s = session;
-        if (!s) return;
-        await DB.metaSet('lastSession', s.serialize());
-        /* v1.8.33：每日一练整组都答完了、但用户没点「完成」就退出去 —— 也算做完，
-           当场落记录 + 标今天已完成（否则回到每日一练页还是「开始」，用户会觉得没算数）。 */
-        if (s._daily && !s._recorded && !s.exam && s.answered.size >= s.list.length) {
-          await recordSession(s, true);
-        }
-      } catch (e) { /* 静默 */ }
-    }, 400);
+    _saveTimer = setTimeout(() => { _saveTimer = null; persistNow(); }, 400);
+  }
+  /* 切后台 / 锁屏 / 页面隐藏时立刻落库，不等 400ms 防抖 —— 否则进程被回收前
+     最后一两题没写进 IndexedDB，再进来就「不知道干到哪去了」。 */
+  function flushProgressOnHide() {
+    if (document.visibilityState === 'hidden') {
+      clearTimeout(_saveTimer); _saveTimer = null;
+      persistNow();
+    }
+  }
+  document.addEventListener('visibilitychange', flushProgressOnHide);
+  window.addEventListener('pagehide', () => { clearTimeout(_saveTimer); _saveTimer = null; persistNow(); });
+  window.addEventListener('beforeunload', () => { clearTimeout(_saveTimer); _saveTimer = null; persistNow(); });
+
+  /* 内存会话不在（冷启动 / WebView 重载后历史栈回到答题页）时，先从库里把未完成进度
+     续上；续不出来再跳设置页。避免一进答题页就被弹回开头、进度像凭空消失。 */
+  async function ensureSession() {
+    if (session && session.list.length) return true;
+    const data = await DB.metaGet('lastSession');
+    if (!data || !Array.isArray(data.ids) || !data.ids.length) return false;
+    const s = await QuizSession.restore(data);
+    if (!s || !s.total) { try { await DB.metaSet('lastSession', null); } catch (e) { /* 脏进度清掉 */ } return false; }
+    session = s;
+    return true;
   }
   async function resumeLast() {
-    const data = await DB.metaGet('lastSession');
-    if (!data || !data.ids?.length) return false;
-    session = await QuizSession.restore(data);
-    if (!session.total) return false;
+    if (!(await ensureSession())) return false;
     navigate('#/quiz');
     return true;
   }
@@ -2968,7 +2989,7 @@ const App = (() => {
     renderPick(); refresh();
   }
   async function pageQuiz() {
-    if (!session) return navigate('#/quiz-setup');
+    if (!await ensureSession()) return navigate('#/quiz-setup');
     // 考试中：超时自动交卷；已交卷：直接看成绩单
     if (session.inExam && session.deadline && Date.now() >= session.deadline) return submitExam(true);
     if (session.inExam && session.graded) return navigate('#/quiz-result');
@@ -3422,7 +3443,7 @@ const App = (() => {
 
   /* ================= 页面：答题卡（独立页：总览 + 跳题 + 提交题库） ================= */
   async function pageQuizSheet() {
-    if (!session) return navigate('#/quiz-setup');
+    if (!await ensureSession()) return navigate('#/quiz-setup');
     const inExam = session.inExam;
     const recite = !inExam && !!session.recite;
     const p = session.progress;
