@@ -963,7 +963,8 @@ const App = (() => {
         <div class="muted small" id="canon-file-status"></div>
         <button class="btn primary big" id="canon-check" style="margin-top:10px">解析预览</button>
         <div class="canon-links">
-          <a id="canon-tpl">下载导入模板</a>
+          <a id="canon-tpl-docx">下载模板(Word)</a>
+          <a id="canon-tpl">下载模板(txt)</a>
           <a id="canon-docx">导出 Word</a>
           <a id="canon-clear">清空</a>
         </div>
@@ -1010,6 +1011,7 @@ const App = (() => {
         fileStatus.textContent = '⚠ ' + String(e.message || e).slice(0, 100);
       }
     };
+    document.getElementById('canon-tpl-docx').onclick = () => downloadWordTemplate();
 
     document.getElementById('canon-clear').onclick = () => {
       ta.value = '';
@@ -4574,7 +4576,10 @@ const App = (() => {
         <div class="card-title">导入模板（离线可用）</div>
         <p class="muted small" style="margin:0 0 10px">模板内置在 App 里，断网、换手机、清缓存都在。把它整段发给任意 AI，让 AI 照格式把你的原稿整理成可导入文本，再粘回刷题宝即可。</p>
         <div class="btn-row">
-          <button class="btn primary" id="guide-tpl-dl">下载模板 .txt</button>
+          <button class="btn primary" id="guide-tpl-docx">下载 Word 模板</button>
+        </div>
+        <div class="btn-row">
+          <button class="btn ghost" id="guide-tpl-dl">文本版 .txt</button>
           <button class="btn ghost" id="guide-tpl-view">查看模板</button>
         </div>
         <div class="muted small" id="guide-tpl-status"></div>
@@ -4613,6 +4618,21 @@ const App = (() => {
         st.textContent = '⚠ ' + String(e.message || e).slice(0, 100);
       }
     };
+    document.getElementById('guide-tpl-docx').onclick = () => downloadWordTemplate();
+  }
+
+  /* 下载 Word 版模板：内容与内置文本模板一字不差（# 行是格式提示，导入时自动跳过），
+     只是包成 .docx，方便在 Word 里直接改、也能直接选这个文件导入。 */
+  async function downloadWordTemplate() {
+    const st = document.getElementById('guide-tpl-status') || document.getElementById('canon-file-status');
+    try {
+      const r = await saveDocxFile(IMPORT_TEMPLATE_DOCX_NAME, IMPORT_TEMPLATE);
+      if (st) st.textContent = '✓ Word 模板已保存到 ' + r.path;
+      toast('Word 模板已保存');
+    } catch (e) {
+      if (st) st.textContent = '⚠ ' + String(e.message || e).slice(0, 100);
+      toast('保存失败：' + String(e.message || e).slice(0, 40));
+    }
   }
 
   /* 打开模板页并记住「看过了」，下次装机就不再自动弹 */
