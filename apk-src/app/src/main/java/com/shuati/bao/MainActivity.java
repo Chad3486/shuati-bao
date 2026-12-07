@@ -9,6 +9,7 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.view.View;
 import android.os.Environment;
 import android.provider.MediaStore;
 import android.util.Base64;
@@ -57,6 +58,9 @@ public class MainActivity extends Activity {
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
+
+        /* 关闭 WebView 边缘拖动回弹/蓝色光晕，避免横滑时边缘刷一下 */
+        wv.setOverScrollMode(View.OVER_SCROLL_NEVER);
 
         // JS ↔ Java 桥接：前端保存文件到系统 Download 目录（Blob/Object URL 在 WebView 不触发下载）
         wv.addJavascriptInterface(new WebAppInterface(), "AndroidBridge");
