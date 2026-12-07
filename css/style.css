@@ -1569,3 +1569,15 @@ button:focus-visible, summary:focus-visible, [role="button"]:focus-visible {
 html.dark .me-ico.c-amber { --c: #f0a43a; }
 html.dark .me-ico.c-slate { --c: #9aa7bd; }
 html.dark .me-ico.c-green { --c: #5fb883; }
+
+/* ===== 新手教程：步骤列表 + 模板预览框（v1.13.3） ===== */
+.guide-steps { margin: 4px 0 10px; padding-left: 20px; }
+.guide-steps li { margin: 0 0 10px; line-height: 1.6; }
+.guide-steps li b { display: block; font-size: 14px; margin-bottom: 2px; }
+.guide-steps li span { color: var(--muted); font-size: 13px; }
+.tpl-box {
+  margin: 10px 0 0; padding: 12px; max-height: 46vh; overflow: auto;
+  background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px;
+  font-size: 12px; line-height: 1.55; white-space: pre-wrap; word-break: break-word;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--text);
+}

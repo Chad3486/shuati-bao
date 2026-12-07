@@ -1578,6 +1578,18 @@ html.dark .me-ico.c-amber { --c: #f0a43a; }
 html.dark .me-ico.c-slate { --c: #9aa7bd; }
 html.dark .me-ico.c-green { --c: #5fb883; }
 
+/* ===== 新手教程：步骤列表 + 模板预览框（v1.13.3） ===== */
+.guide-steps { margin: 4px 0 10px; padding-left: 20px; }
+.guide-steps li { margin: 0 0 10px; line-height: 1.6; }
+.guide-steps li b { display: block; font-size: 14px; margin-bottom: 2px; }
+.guide-steps li span { color: var(--muted); font-size: 13px; }
+.tpl-box {
+  margin: 10px 0 0; padding: 12px; max-height: 46vh; overflow: auto;
+  background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px;
+  font-size: 12px; line-height: 1.55; white-space: pre-wrap; word-break: break-word;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--text);
+}
+
 </style>
 </head>
 <body>
@@ -6584,6 +6596,89 @@ const StatsModel = (() => {
 
 </script>
   <script>
+/* ========== 内置导入模板（离线、随包发布，不联网也能下载） ==========
+   用途一：用户自己照格式写题。
+   用途二：把整份模板丢给任意 AI（ChatGPT / DeepSeek / 豆包都行），让它照规则把原稿整理成
+   可导入文本——这份文本本身是常量，所以升级、换设备、断网都一直在，不会因为某次导出丢了就没了。
+
+   模板里的「# 」开头的行是说明/骨架，解析器会把它们当章节标题跳过，不会变成题目；
+   中间「## 示例：xxx」下面都是真能在刷题宝里导入的题，可以直接粘进「范式导入」试效果。
+   改模板时注意：示例区每一题都要有答案，否则 scripts/template.test.js 会失败。 */
+
+const IMPORT_TEMPLATE_NAME = '刷题宝导入模板.txt';
+
+const IMPORT_TEMPLATE = `# 刷题宝 · 导入模板（把这份文件整段发给 AI 即可）
+
+# 怎么用
+# 1. 打开任意 AI 对话框，把本文件整段粘进去，再粘上你的题目原稿（Word 里复制、图片转文字都行）。
+# 2. 让 AI 只输出「整理好的题目文本」，开头这些 # 说明不用带回来。
+# 3. 回到刷题宝 → 首页「导入题库」→ 粘进文本框 → 解析预览 → 导入题库。
+# 4. Word 文件也可以直接选：文档里的图会跟着题目走，不用另外处理。
+
+# 给 AI 的规则（照这个执行，别自由发挥）
+# 一、一题一块：第一行是「题号. 题干」，题干里的空位统一写成「（ ）」。
+# 二、选项每行一个，字母从 A 开始连续写，格式「A. 内容」，不要挤在一行里。
+# 三、答案单独一行写「答案：B」；多选题写「答案：ACD」；判断题写「答案：A」（A=正确，B=错误）。
+# 四、解析单独一行写「解析：……」，没有解析就整行不写，不要编造。
+# 五、填空题写「答案：xxx」；多个空按题干顺序用「|||」分段，如「答案：甲|||乙」。
+# 六、原稿里的图用「【图1】【图2】」占位，图按出现顺序编号；Word 导入会按顺序自动配图。
+# 七、章、节标题用「# 第一章 ……」「## 一、单选题」开头；题干里不要出现 #。
+# 八、只输出纯文本：不要 Markdown 表格、不要加粗斜体、不要重新编号、不要解释过程。
+
+# 示例（下面几题是完整的，可以直接删掉换成你的题）
+
+## 示例：单选题
+【单选】1. 电力二极管属于（ ）器件。
+A. 不可控器件
+B. 半控器件
+C. 全控器件
+答案：A
+解析：电力二极管只有通断两种状态，不能由控制信号关断，属于不可控器件。
+
+## 示例：多选题
+【多选】2. 下列属于全控型电力电子器件的有（ ）。
+A. GTO
+B. 晶闸管
+C. IGBT
+D. MOSFET
+答案：ACD
+解析：晶闸管是半控型器件，门极只能控制导通、不能控制关断。
+
+## 示例：判断题
+【判断】3. 整流电路的作用是把交流电变成直流电。
+A. 正确
+B. 错误
+答案：A
+
+## 示例：填空题
+【填空】4. 三相半波可控整流电路常用的触发方式是＿＿＿，其移相范围是＿＿＿。
+答案：宽脉冲触发（或双窄脉冲）|||0°～150°
+
+## 示例：带图的题
+【单选】5. 某电路如下图所示，由图可知未知元件 X 为（ ）。
+A. 电源
+B. 负载
+C. 电源和负载
+D. 电源或负载
+答案：D
+解析：见图【图1】，X 两端电压与电流方向相反，向外输出功率，是电源。
+【图1】
+
+# 空白骨架（照这个填；填完把「# 」去掉，或让 AI 直接输出不带 # 的成品）
+# 1. （题干，空位写「（ ）」）
+# A. 
+# B. 
+# C. 
+# D. 
+# 答案：
+# 解析：
+`;
+
+/* 模板内容里「示例区」的题目数量：改模板时同步改这里，单元测试会校验 */
+const IMPORT_TEMPLATE_SAMPLE_COUNT = 5;
+
+</script>
+  <script>
 /* ========== 主应用：hash 路由 + 页面渲染 ========== */
 const App = (() => {
   const VERSION = '1.13.0'; // 与 apk-src/app/build.gradle 的 versionName 保持一致（build-single.mjs 会按 tag 覆盖）
@@ -6614,6 +6709,7 @@ const App = (() => {
     'audit': pageAudit,
     'daily': pageDaily,
     'notes': pageNotes,
+    'guide': pageGuide,
     'me': pageMe,
     'settings': pageSettings
   };
@@ -7548,6 +7644,7 @@ const App = (() => {
         <div class="muted small" id="canon-file-status"></div>
         <button class="btn primary big" id="canon-check" style="margin-top:10px">解析预览</button>
         <div class="canon-links">
+          <a id="canon-tpl">下载导入模板</a>
           <a id="canon-docx">导出 Word</a>
           <a id="canon-clear">清空</a>
         </div>
@@ -7584,6 +7681,16 @@ const App = (() => {
       countEl.textContent = n ? `当前文本 ${ta.value.length} 字符` : '';
     };
     ta.addEventListener('input', invalidate);
+
+    /* 模板下载：内容来自内置常量 js/template.js，离线也在 */
+    document.getElementById('canon-tpl').onclick = async () => {
+      try {
+        const r = await saveTextFile(IMPORT_TEMPLATE_NAME, IMPORT_TEMPLATE, 'text/plain');
+        fileStatus.textContent = '✓ 模板已保存到 ' + r.path + '，发给任意 AI 让它照格式整理题目';
+      } catch (e) {
+        fileStatus.textContent = '⚠ ' + String(e.message || e).slice(0, 100);
+      }
+    };
 
     document.getElementById('canon-clear').onclick = () => {
       ta.value = '';
@@ -11074,6 +11181,11 @@ const App = (() => {
       </section>
       <div class="me-section-title">偏好与数据</div>
       <div class="card me-list">
+        <button class="me-entry" onclick="App.navigate('#/guide')">
+          <span class="me-ico c-primary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5V5.5z"/><path d="M8 8h8M8 12h5"/></svg></span>
+          <span class="me-label">新手教程<small>怎么导入、导入模板下载、怎么复习</small></span>
+          <span class="me-chev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></span>
+        </button>
         <button class="me-entry" onclick="App.navigate('#/settings')">
           <span class="me-ico c-primary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1l2-1.5-2-3.4-2.3 1a8 8 0 0 0-1.7-1L14.5 3h-5L9 6a8 8 0 0 0-1.7 1L5 6.1 3 9.5 5 11a7 7 0 0 0 0 2l-2 1.5 2 3.4 2.3-1a8 8 0 0 0 1.7 1l.5 3.1h5l.4-3.1a8 8 0 0 0 1.7-1l2.3 1 2-3.4-2-1.5a7 7 0 0 0 .1-1z"/></svg></span>
           <span class="me-label">设置<small>作答、外观、智能工具与备份</small></span>
@@ -11118,6 +11230,83 @@ const App = (() => {
         window.open('https://github.com/Chad3486/shuati-bao/releases', '_blank');
       }
     };
+  }
+
+  /* ================= 页面：新手教程 ================= */
+  /* 第一次装机、还没有任何题库时自动打开一次（老用户有题库就不打扰）；
+     之后从「我的 → 新手教程」随时能回来。模板下载也在这一页，模板本体是常量，离线可用。 */
+  async function pageGuide() {
+    topbar('新手教程', '#/me');
+    $view().innerHTML = `
+      <div class="card">
+        <div class="card-title">三步就能开始刷</div>
+        <ol class="guide-steps">
+          <li><b>导入题库</b><span>首页第一格「导入题库」。选 Word 会自动排好、图跟着题走；也可以直接粘文字。</span></li>
+          <li><b>补答案</b><span>题里有答案就导入即用。缺答案的题，到题库页「补答案」：上传答案文件对位，或让 AI 逐题解答。</span></li>
+          <li><b>练习</b><span>题库卡片点「练习」按章节、题量自选；或点「每日一练」每天固定一组，错题会自动回到复习。</span></li>
+        </ol>
+        <div class="btn-row">
+          <button class="btn primary" onclick="App.navigate('#/canon')">去导入题库</button>
+          <button class="btn ghost" onclick="App.navigate('#/quiz-setup')">去练习</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">导入模板（离线可用）</div>
+        <p class="muted small" style="margin:0 0 10px">模板内置在 App 里，断网、换手机、清缓存都在。把它整段发给任意 AI，让 AI 照格式把你的原稿整理成可导入文本，再粘回刷题宝即可。</p>
+        <div class="btn-row">
+          <button class="btn primary" id="guide-tpl-dl">下载模板 .txt</button>
+          <button class="btn ghost" id="guide-tpl-view">查看模板</button>
+        </div>
+        <div class="muted small" id="guide-tpl-status"></div>
+        <pre class="tpl-box" id="guide-tpl-box" style="display:none"></pre>
+      </div>
+
+      <div class="card">
+        <div class="card-title">做错了怎么复习</div>
+        <ol class="guide-steps">
+          <li><b>错题重做</b><span>答错的题自动进错题本；「复习」页可只练错题，答对后移出。</span></li>
+          <li><b>收藏和笔记</b><span>题目右上角 ☆ 收藏，📝 写自己的理解；收藏夹能单独组团练。</span></li>
+          <li><b>统计</b><span>正确率、按题库、按日期都有；「体检」查答案对不上、选项重复这类机器能定的错。</span></li>
+          <li><b>备份</b><span>设置里「导出全部题库」生成 JSON；换设备时「导入备份」恢复。清浏览器数据前一定先导出。</span></li>
+        </ol>
+        <div class="btn-row">
+          <button class="btn ghost" onclick="App.navigate('#/wrong')">错题本</button>
+          <button class="btn ghost" onclick="App.navigate('#/settings')">设置与备份</button>
+        </div>
+      </div>
+
+      <button class="btn primary big" onclick="App.navigate('#/home')">知道了，开始用</button>`;
+
+    const tplBox = document.getElementById('guide-tpl-box');
+    document.getElementById('guide-tpl-view').onclick = () => {
+      const off = tplBox.style.display === 'none';
+      tplBox.style.display = off ? 'block' : 'none';
+      if (off) tplBox.textContent = IMPORT_TEMPLATE;
+      if (off) setTimeout(() => tplBox.scrollIntoView({ block: 'nearest' }), 60);
+    };
+    document.getElementById('guide-tpl-dl').onclick = async () => {
+      const st = document.getElementById('guide-tpl-status');
+      try {
+        const r = await saveTextFile(IMPORT_TEMPLATE_NAME, IMPORT_TEMPLATE, 'text/plain');
+        st.textContent = '✓ 已保存到 ' + r.path;
+      } catch (e) {
+        st.textContent = '⚠ ' + String(e.message || e).slice(0, 100);
+      }
+    };
+  }
+
+  /* 打开模板页并记住「看过了」，下次装机就不再自动弹 */
+  async function maybeShowGuide() {
+    try {
+      if (location.hash && location.hash !== '#/' && location.hash !== '#') return false;
+      const seen = await DB.metaGet('guideSeen');
+      const banks = await DB.bankList();
+      if (seen || (banks && banks.length)) return false;
+      await DB.metaSet('guideSeen', 1);
+      navigate('#/guide');
+      return true;
+    } catch (e) { return false; }
   }
 
   async function pageSettings() {
@@ -11422,6 +11611,7 @@ const App = (() => {
       window.addEventListener('hashchange', render);
       setupSheetScrollLock();
       render();
+      try { await maybeShowGuide(); } catch (e) { /* 教程打不开也不能拦启动 */ }
       if (DB.isFallback && DB.isFallback()) {
         const keep = DB.fallbackPersistent && DB.fallbackPersistent();
         toast(keep
@@ -11466,6 +11656,44 @@ const App = (() => {
   }
 
   /* ---------- 页面：题库体检 ---------- */
+  /* ---------- 体检修复：把选项里的图挪回题干 ----------
+     导入时已经按同一规则归位（canon.js 的「图片归位」），这条是给「已经导进库里的旧题」补一刀：
+     Word 里粘贴在最后一个选项段尾的题干配图，旧版会落进 D 选项，答题页的图就出现在选项卡里。
+     判定与导入一致：只有部分选项带图才算配图错位；每个选项都带图是真·选项图题，不动。 */
+  const OPTION_IMG_RE = /【图\d+】|【图片】|\[图片\]/;
+
+  function optionImagesMovable(q) {
+    const opts = q && q.options;
+    if (!opts || typeof opts !== 'object') return null;
+    const keys = Object.keys(opts);
+    if (!keys.length) return null;
+    const withImg = keys.filter(k => OPTION_IMG_RE.test(String(opts[k] || '')));
+    if (!withImg.length || withImg.length >= keys.length) return null;
+    return withImg;
+  }
+
+  async function fixOptionImages(qs) {
+    let fixed = 0, movedImgs = 0;
+    for (const q of qs) {
+      const withImg = optionImagesMovable(q);
+      if (!withImg) continue;
+      const opts = { ...q.options };
+      const moved = [];
+      for (const k of withImg) {
+        const raw = String(opts[k] || '');
+        const rest = raw.replace(new RegExp(OPTION_IMG_RE.source, 'g'), '').replace(/\s+/g, ' ').trim();
+        if (!rest) continue;                 // 选项本身就是一张图，别搬空
+        moved.push(...(raw.match(new RegExp(OPTION_IMG_RE.source, 'g')) || []));
+        opts[k] = rest;
+      }
+      if (!moved.length) continue;
+      const stem = (String(q.stem || '').trim() + ' ' + moved.join(' ')).trim();
+      await DB.questionPut({ ...q, options: opts, stem });
+      fixed++; movedImgs += moved.length;
+    }
+    return { fixed, movedImgs };
+  }
+
   async function pageAudit(params) {
     const bankId = params && params[0];
     const bank = bankId ? await DB.bankGet(bankId) : null;
@@ -11482,6 +11710,7 @@ const App = (() => {
     const sum = res.summary || {};
     const nErr = Number(sum.error) || 0, nWarn = Number(sum.warn) || 0, nInfo = Number(sum.info) || 0;
     const issues = Array.isArray(res.issues) ? res.issues : [];
+    const imgFixable = qs.filter(q => optionImagesMovable(q)).length;
     let filter = nErr ? 'error' : 'all';
 
     $view().innerHTML = `
@@ -11490,6 +11719,12 @@ const App = (() => {
         <div class="audit-stat warn"><b>${nWarn}</b><span>建议看</span></div>
         <div class="audit-stat info"><b>${nInfo}</b><span>可忽略</span></div>
       </div>
+      ${imgFixable ? `<div class="card">
+        <div class="card-title">可以一键修</div>
+        <div class="muted small" style="margin:0 0 8px">${imgFixable} 道题的图粘在选项里（导入时 Word 里的题干配图落在最后一个选项上，答题时图显示在选项卡里）。修复会把图挪回题干，选项只留文字，答案和题型不动。</div>
+        <button class="btn primary big" id="audit-fix-img">把 ${imgFixable} 道题的图挪回题干</button>
+        <div class="muted small" id="audit-fix-status"></div>
+      </div>` : ''}
       <div class="muted small" style="margin:2px 0 4px">
         体检只判断机器能确定的问题：答案与选项/题型对不上、选项重复、题干重复、解析与答案矛盾。
         「解析写得对不对」这类语义问题不判。点任意一条可直接改题。
@@ -11546,6 +11781,22 @@ const App = (() => {
           openQuestionEditor(el.dataset.qid, () => render());
         };
       });
+    };
+
+    const fixBtn = document.getElementById('audit-fix-img');
+    if (fixBtn) fixBtn.onclick = async () => {
+      if (!await confirmDialog(`这 ${imgFixable} 道题的图会从选项里挪到题干末尾，选项、答案、题型都不改。\n图本身还在题目里，只是显示位置变了。`, { title: '把图挪回题干？', confirmText: '修复' })) return;
+      fixBtn.disabled = true;
+      const st = document.getElementById('audit-fix-status');
+      if (st) st.textContent = '修复中…';
+      try {
+        const r = await fixOptionImages(qs);
+        toast(`已修 ${r.fixed} 题，挪回 ${r.movedImgs} 张图`);
+        render();
+      } catch (e) {
+        fixBtn.disabled = false;
+        if (st) st.textContent = '⚠ ' + String(e.message || e).slice(0, 100);
+      }
     };
 
     filterEl.onclick = e => {

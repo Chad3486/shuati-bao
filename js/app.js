@@ -28,6 +28,7 @@ const App = (() => {
     'audit': pageAudit,
     'daily': pageDaily,
     'notes': pageNotes,
+    'guide': pageGuide,
     'me': pageMe,
     'settings': pageSettings
   };
@@ -962,6 +963,7 @@ const App = (() => {
         <div class="muted small" id="canon-file-status"></div>
         <button class="btn primary big" id="canon-check" style="margin-top:10px">解析预览</button>
         <div class="canon-links">
+          <a id="canon-tpl">下载导入模板</a>
           <a id="canon-docx">导出 Word</a>
           <a id="canon-clear">清空</a>
         </div>
@@ -998,6 +1000,16 @@ const App = (() => {
       countEl.textContent = n ? `当前文本 ${ta.value.length} 字符` : '';
     };
     ta.addEventListener('input', invalidate);
+
+    /* 模板下载：内容来自内置常量 js/template.js，离线也在 */
+    document.getElementById('canon-tpl').onclick = async () => {
+      try {
+        const r = await saveTextFile(IMPORT_TEMPLATE_NAME, IMPORT_TEMPLATE, 'text/plain');
+        fileStatus.textContent = '✓ 模板已保存到 ' + r.path + '，发给任意 AI 让它照格式整理题目';
+      } catch (e) {
+        fileStatus.textContent = '⚠ ' + String(e.message || e).slice(0, 100);
+      }
+    };
 
     document.getElementById('canon-clear').onclick = () => {
       ta.value = '';
@@ -4488,6 +4500,11 @@ const App = (() => {
       </section>
       <div class="me-section-title">偏好与数据</div>
       <div class="card me-list">
+        <button class="me-entry" onclick="App.navigate('#/guide')">
+          <span class="me-ico c-primary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5V5.5z"/><path d="M8 8h8M8 12h5"/></svg></span>
+          <span class="me-label">新手教程<small>怎么导入、导入模板下载、怎么复习</small></span>
+          <span class="me-chev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></span>
+        </button>
         <button class="me-entry" onclick="App.navigate('#/settings')">
           <span class="me-ico c-primary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1l2-1.5-2-3.4-2.3 1a8 8 0 0 0-1.7-1L14.5 3h-5L9 6a8 8 0 0 0-1.7 1L5 6.1 3 9.5 5 11a7 7 0 0 0 0 2l-2 1.5 2 3.4 2.3-1a8 8 0 0 0 1.7 1l.5 3.1h5l.4-3.1a8 8 0 0 0 1.7-1l2.3 1 2-3.4-2-1.5a7 7 0 0 0 .1-1z"/></svg></span>
           <span class="me-label">设置<small>作答、外观、智能工具与备份</small></span>
@@ -4532,6 +4549,83 @@ const App = (() => {
         window.open('https://github.com/Chad3486/shuati-bao/releases', '_blank');
       }
     };
+  }
+
+  /* ================= 页面：新手教程 ================= */
+  /* 第一次装机、还没有任何题库时自动打开一次（老用户有题库就不打扰）；
+     之后从「我的 → 新手教程」随时能回来。模板下载也在这一页，模板本体是常量，离线可用。 */
+  async function pageGuide() {
+    topbar('新手教程', '#/me');
+    $view().innerHTML = `
+      <div class="card">
+        <div class="card-title">三步就能开始刷</div>
+        <ol class="guide-steps">
+          <li><b>导入题库</b><span>首页第一格「导入题库」。选 Word 会自动排好、图跟着题走；也可以直接粘文字。</span></li>
+          <li><b>补答案</b><span>题里有答案就导入即用。缺答案的题，到题库页「补答案」：上传答案文件对位，或让 AI 逐题解答。</span></li>
+          <li><b>练习</b><span>题库卡片点「练习」按章节、题量自选；或点「每日一练」每天固定一组，错题会自动回到复习。</span></li>
+        </ol>
+        <div class="btn-row">
+          <button class="btn primary" onclick="App.navigate('#/canon')">去导入题库</button>
+          <button class="btn ghost" onclick="App.navigate('#/quiz-setup')">去练习</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">导入模板（离线可用）</div>
+        <p class="muted small" style="margin:0 0 10px">模板内置在 App 里，断网、换手机、清缓存都在。把它整段发给任意 AI，让 AI 照格式把你的原稿整理成可导入文本，再粘回刷题宝即可。</p>
+        <div class="btn-row">
+          <button class="btn primary" id="guide-tpl-dl">下载模板 .txt</button>
+          <button class="btn ghost" id="guide-tpl-view">查看模板</button>
+        </div>
+        <div class="muted small" id="guide-tpl-status"></div>
+        <pre class="tpl-box" id="guide-tpl-box" style="display:none"></pre>
+      </div>
+
+      <div class="card">
+        <div class="card-title">做错了怎么复习</div>
+        <ol class="guide-steps">
+          <li><b>错题重做</b><span>答错的题自动进错题本；「复习」页可只练错题，答对后移出。</span></li>
+          <li><b>收藏和笔记</b><span>题目右上角 ☆ 收藏，📝 写自己的理解；收藏夹能单独组团练。</span></li>
+          <li><b>统计</b><span>正确率、按题库、按日期都有；「体检」查答案对不上、选项重复这类机器能定的错。</span></li>
+          <li><b>备份</b><span>设置里「导出全部题库」生成 JSON；换设备时「导入备份」恢复。清浏览器数据前一定先导出。</span></li>
+        </ol>
+        <div class="btn-row">
+          <button class="btn ghost" onclick="App.navigate('#/wrong')">错题本</button>
+          <button class="btn ghost" onclick="App.navigate('#/settings')">设置与备份</button>
+        </div>
+      </div>
+
+      <button class="btn primary big" onclick="App.navigate('#/home')">知道了，开始用</button>`;
+
+    const tplBox = document.getElementById('guide-tpl-box');
+    document.getElementById('guide-tpl-view').onclick = () => {
+      const off = tplBox.style.display === 'none';
+      tplBox.style.display = off ? 'block' : 'none';
+      if (off) tplBox.textContent = IMPORT_TEMPLATE;
+      if (off) setTimeout(() => tplBox.scrollIntoView({ block: 'nearest' }), 60);
+    };
+    document.getElementById('guide-tpl-dl').onclick = async () => {
+      const st = document.getElementById('guide-tpl-status');
+      try {
+        const r = await saveTextFile(IMPORT_TEMPLATE_NAME, IMPORT_TEMPLATE, 'text/plain');
+        st.textContent = '✓ 已保存到 ' + r.path;
+      } catch (e) {
+        st.textContent = '⚠ ' + String(e.message || e).slice(0, 100);
+      }
+    };
+  }
+
+  /* 打开模板页并记住「看过了」，下次装机就不再自动弹 */
+  async function maybeShowGuide() {
+    try {
+      if (location.hash && location.hash !== '#/' && location.hash !== '#') return false;
+      const seen = await DB.metaGet('guideSeen');
+      const banks = await DB.bankList();
+      if (seen || (banks && banks.length)) return false;
+      await DB.metaSet('guideSeen', 1);
+      navigate('#/guide');
+      return true;
+    } catch (e) { return false; }
   }
 
   async function pageSettings() {
@@ -4836,6 +4930,7 @@ const App = (() => {
       window.addEventListener('hashchange', render);
       setupSheetScrollLock();
       render();
+      try { await maybeShowGuide(); } catch (e) { /* 教程打不开也不能拦启动 */ }
       if (DB.isFallback && DB.isFallback()) {
         const keep = DB.fallbackPersistent && DB.fallbackPersistent();
         toast(keep
@@ -4880,6 +4975,44 @@ const App = (() => {
   }
 
   /* ---------- 页面：题库体检 ---------- */
+  /* ---------- 体检修复：把选项里的图挪回题干 ----------
+     导入时已经按同一规则归位（canon.js 的「图片归位」），这条是给「已经导进库里的旧题」补一刀：
+     Word 里粘贴在最后一个选项段尾的题干配图，旧版会落进 D 选项，答题页的图就出现在选项卡里。
+     判定与导入一致：只有部分选项带图才算配图错位；每个选项都带图是真·选项图题，不动。 */
+  const OPTION_IMG_RE = /【图\d+】|【图片】|\[图片\]/;
+
+  function optionImagesMovable(q) {
+    const opts = q && q.options;
+    if (!opts || typeof opts !== 'object') return null;
+    const keys = Object.keys(opts);
+    if (!keys.length) return null;
+    const withImg = keys.filter(k => OPTION_IMG_RE.test(String(opts[k] || '')));
+    if (!withImg.length || withImg.length >= keys.length) return null;
+    return withImg;
+  }
+
+  async function fixOptionImages(qs) {
+    let fixed = 0, movedImgs = 0;
+    for (const q of qs) {
+      const withImg = optionImagesMovable(q);
+      if (!withImg) continue;
+      const opts = { ...q.options };
+      const moved = [];
+      for (const k of withImg) {
+        const raw = String(opts[k] || '');
+        const rest = raw.replace(new RegExp(OPTION_IMG_RE.source, 'g'), '').replace(/\s+/g, ' ').trim();
+        if (!rest) continue;                 // 选项本身就是一张图，别搬空
+        moved.push(...(raw.match(new RegExp(OPTION_IMG_RE.source, 'g')) || []));
+        opts[k] = rest;
+      }
+      if (!moved.length) continue;
+      const stem = (String(q.stem || '').trim() + ' ' + moved.join(' ')).trim();
+      await DB.questionPut({ ...q, options: opts, stem });
+      fixed++; movedImgs += moved.length;
+    }
+    return { fixed, movedImgs };
+  }
+
   async function pageAudit(params) {
     const bankId = params && params[0];
     const bank = bankId ? await DB.bankGet(bankId) : null;
@@ -4896,6 +5029,7 @@ const App = (() => {
     const sum = res.summary || {};
     const nErr = Number(sum.error) || 0, nWarn = Number(sum.warn) || 0, nInfo = Number(sum.info) || 0;
     const issues = Array.isArray(res.issues) ? res.issues : [];
+    const imgFixable = qs.filter(q => optionImagesMovable(q)).length;
     let filter = nErr ? 'error' : 'all';
 
     $view().innerHTML = `
@@ -4904,6 +5038,12 @@ const App = (() => {
         <div class="audit-stat warn"><b>${nWarn}</b><span>建议看</span></div>
         <div class="audit-stat info"><b>${nInfo}</b><span>可忽略</span></div>
       </div>
+      ${imgFixable ? `<div class="card">
+        <div class="card-title">可以一键修</div>
+        <div class="muted small" style="margin:0 0 8px">${imgFixable} 道题的图粘在选项里（导入时 Word 里的题干配图落在最后一个选项上，答题时图显示在选项卡里）。修复会把图挪回题干，选项只留文字，答案和题型不动。</div>
+        <button class="btn primary big" id="audit-fix-img">把 ${imgFixable} 道题的图挪回题干</button>
+        <div class="muted small" id="audit-fix-status"></div>
+      </div>` : ''}
       <div class="muted small" style="margin:2px 0 4px">
         体检只判断机器能确定的问题：答案与选项/题型对不上、选项重复、题干重复、解析与答案矛盾。
         「解析写得对不对」这类语义问题不判。点任意一条可直接改题。
@@ -4960,6 +5100,22 @@ const App = (() => {
           openQuestionEditor(el.dataset.qid, () => render());
         };
       });
+    };
+
+    const fixBtn = document.getElementById('audit-fix-img');
+    if (fixBtn) fixBtn.onclick = async () => {
+      if (!await confirmDialog(`这 ${imgFixable} 道题的图会从选项里挪到题干末尾，选项、答案、题型都不改。\n图本身还在题目里，只是显示位置变了。`, { title: '把图挪回题干？', confirmText: '修复' })) return;
+      fixBtn.disabled = true;
+      const st = document.getElementById('audit-fix-status');
+      if (st) st.textContent = '修复中…';
+      try {
+        const r = await fixOptionImages(qs);
+        toast(`已修 ${r.fixed} 题，挪回 ${r.movedImgs} 张图`);
+        render();
+      } catch (e) {
+        fixBtn.disabled = false;
+        if (st) st.textContent = '⚠ ' + String(e.message || e).slice(0, 100);
+      }
     };
 
     filterEl.onclick = e => {
