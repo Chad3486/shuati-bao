@@ -7653,6 +7653,7 @@ const App = (() => {
     const reportCard = document.getElementById('canon-report');
     const reportBody = document.getElementById('canon-report-body');
     const importStatus = document.getElementById('canon-import-status');
+    const docxStatus = document.getElementById('canon-docx-status');
 
     // 文本框一改，上次的解析结果就失效（防止导入了旧内容）
     const invalidate = () => {
@@ -7673,6 +7674,18 @@ const App = (() => {
       }
     };
     document.getElementById('canon-tpl-docx').onclick = () => downloadWordTemplate();
+
+    /* 导出 Word：把文本框里当前的范式文本存成 .docx（在 Word 里改完还能选这个文件导回） */
+    document.getElementById('canon-docx').onclick = async () => {
+      if (!ta.value.trim()) { docxStatus.textContent = '⚠ 文本框是空的，先贴入题目再导出'; return; }
+      try {
+        const safe = String(document.getElementById('canon-name').value || '刷题宝范式').replace(/[\\/:*?"<>|]/g, '_').slice(0, 20);
+        const r = await saveDocxFile(`${safe}-${todayKey()}.docx`, ta.value);
+        docxStatus.textContent = '✓ 已导出 Word：' + r.path;
+      } catch (e) {
+        docxStatus.textContent = '⚠ ' + String(e.message || e).slice(0, 100);
+      }
+    };
 
     document.getElementById('canon-clear').onclick = () => {
       ta.value = '';
