@@ -218,7 +218,9 @@ class QuizSession {
          以前只存题目和进度，从首页「继续」接着做完后，记录变成普通「练习」，
          每日一练也不会被标记完成（退出再进来做完了、次数不涨）。 */
       mode: (this.opts && this.opts.mode) || null,
-      daily: this._daily || null
+      daily: this._daily || null,
+      /* v1.13.1：已用时。续做时从库里恢复，答题页的计时器接着往下走，不归零 */
+      elapsed: Math.max(0, Math.round((Date.now() - this.startTime) / 1000))
     };
   }
   /* ---- 反序列化：查库重建 ---- */
@@ -233,6 +235,7 @@ class QuizSession {
     }
     const s = new QuizSession(qs, { shuffle: false, exam: data.exam, minutes: data.minutes, deadline: data.deadline, mode: data.mode || null });
     s.index = Math.min(data.index || 0, Math.max(0, qs.length - 1));
+    if (data.elapsed > 0) s.startTime = Date.now() - data.elapsed * 1000;
     s.graded = !!data.graded;
     s.recite = !!data.recite;
     // v1.8.33：恢复「每日一练」身份，续做做完照样计入今天的完成数

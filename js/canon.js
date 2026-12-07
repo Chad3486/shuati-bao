@@ -497,7 +497,8 @@ C. IGBT
       //    （如「U≈E=4.44fNΦ」里的 E、F）会被当成答案字母，答出「AEF」这种假答案
       let rest = s, forcedType = null, markerOnly = false;
       {
-        const MARK_RE = /[【\[]\s*([^】\]]{1,12}?)\s*[】\]]/g;
+        // 「【图1】」是图片占位符，不是题型/答案/解析标记，必须留原样（否则会被当未知标记吞掉）
+        const MARK_RE = /[【\[]\s*(?!图\s*\d+\s*[】\]])([^】\]]{1,12}?)\s*[】\]]/g;
         const marks = [];
         let mk;
         while ((mk = MARK_RE.exec(s)) !== null) {

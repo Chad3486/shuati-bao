@@ -449,6 +449,15 @@ body {
 }
 .seg button.on { background: var(--card); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, .08); }
 
+/* 题干/选项/解析里的图片：一行一张，宽度铺满内容区，不撑破卡片 */
+.q-img {
+  display: block; max-width: 100%; height: auto;
+  margin: 8px auto; border-radius: 8px;
+  border: 1px solid var(--line); background: #fff;
+}
+
+.dc-reveal button { font-size: 12.5px; }
+
 /* ---------- 答题 ---------- */
 .quiz-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; gap: 4px; }
 .quiz-prog { font-size: 12px; color: var(--muted); flex: 1; min-width: 0; text-align: right; margin-right: 6px; }
@@ -459,6 +468,13 @@ body {
   background: var(--surface-2); border: 1px solid var(--line); color: var(--text);
 }
 .exam-timer.warn { background: var(--bad-bg); border-color: var(--bad); color: var(--bad); animation: timerPulse 1s ease-in-out infinite; }
+/* 练习正计时：和倒计时同一副长相，但不闪、不抢眼（避免边做题边被时间追着跑） */
+.quiz-clock {
+  flex: 0 0 auto; margin-right: 4px;
+  font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums;
+  padding: 3px 9px; border-radius: 20px;
+  background: var(--surface-2); border: 1px solid var(--line); color: var(--muted);
+}
 @keyframes timerPulse { 50% { opacity: .5; } }
 .quiz-bar { height: 6px; border-radius: 3px; background: var(--surface-2); overflow: hidden; margin: 0 0 12px; }
 .quiz-bar-fill { height: 100%; border-radius: 3px; background: var(--hero-grad); transition: width .3s ease; }
@@ -809,6 +825,9 @@ html.dark {
 .daily-overview-bar { height: 6px; margin-top: 13px; overflow: hidden; border-radius: 99px; background: var(--surface-2); }
 .daily-overview-bar i { display: block; height: 100%; border-radius: inherit; background: var(--primary); transition: width .3s; }
 .daily-overview p { margin-top: 10px; color: var(--muted); font-size: 11.5px; line-height: 1.6; }
+/* 一行一卡的容器：让整页只在 #view 下产生两个元素（概览 + 卡片列），
+   卡片不再各自带 cardIn 的 nth-child 延迟逐张淡入——16 个库时那就是肉眼看到的「闪」 */
+.daily-rows { display: block; }
 .daily-bank-card { padding: 15px 16px; }
 .daily-bank-card.done { border-color: color-mix(in srgb, var(--ok) 28%, var(--line)); }
 .daily-bank-head { display: flex; align-items: flex-start; gap: 10px; }
@@ -4452,7 +4471,8 @@ C. IGBT
       //    （如「U≈E=4.44fNΦ」里的 E、F）会被当成答案字母，答出「AEF」这种假答案
       let rest = s, forcedType = null, markerOnly = false;
       {
-        const MARK_RE = /[【\[]\s*([^】\]]{1,12}?)\s*[】\]]/g;
+        // 「【图1】」是图片占位符，不是题型/答案/解析标记，必须留原样（否则会被当未知标记吞掉）
+        const MARK_RE = /[【\[]\s*(?!图\s*\d+\s*[】\]])([^】\]]{1,12}?)\s*[】\]]/g;
         const marks = [];
         let mk;
         while ((mk = MARK_RE.exec(s)) !== null) {
@@ -6280,7 +6300,9 @@ class QuizSession {
          以前只存题目和进度，从首页「继续」接着做完后，记录变成普通「练习」，
          每日一练也不会被标记完成（退出再进来做完了、次数不涨）。 */
       mode: (this.opts && this.opts.mode) || null,
-      daily: this._daily || null
+      daily: this._daily || null,
+      /* v1.13.1：已用时。续做时从库里恢复，答题页的计时器接着往下走，不归零 */
+      elapsed: Math.max(0, Math.round((Date.now() - this.startTime) / 1000))
     };
   }
   /* ---- 反序列化：查库重建 ---- */
@@ -6295,6 +6317,7 @@ class QuizSession {
     }
     const s = new QuizSession(qs, { shuffle: false, exam: data.exam, minutes: data.minutes, deadline: data.deadline, mode: data.mode || null });
     s.index = Math.min(data.index || 0, Math.max(0, qs.length - 1));
+    if (data.elapsed > 0) s.startTime = Date.now() - data.elapsed * 1000;
     s.graded = !!data.graded;
     s.recite = !!data.recite;
     // v1.8.33：恢复「每日一练」身份，续做做完照样计入今天的完成数
@@ -6695,6 +6718,7 @@ const App = (() => {
   function render() {
     const { path, params } = parseHash();
     clearExamTimer();   // 离开答题页就停掉倒计时，避免计时器写已移除的 DOM
+    clearQuizClock();   // 同理：练习计时器
     const page = routes[path] || pageHome;
     const tabs = ['home', 'quiz-setup', 'wrong', 'stats', 'me'];
     const active = tabs.includes(path) ? path
@@ -7117,6 +7141,22 @@ const App = (() => {
     tickExamTimer();
     examTimer = setInterval(tickExamTimer, 1000);
   }
+
+  /* ---- 练习计时（v1.13.1）：非考试模式的答题页显示「已用时 mm:ss」；
+     考试有倒计时就显示倒计时。离开答题页由 render() 统一清掉。 ---- */
+  let quizClock = null;
+  function clearQuizClock() { if (quizClock) { clearInterval(quizClock); quizClock = null; } }
+  function tickQuizClock() {
+    const el = document.getElementById('quiz-clock');
+    if (!el || !session) return;
+    const used = Math.max(0, Math.round((Date.now() - session.startTime) / 1000));
+    el.textContent = '⏱ ' + fmtClock(used * 1000);
+  }
+  function startQuizClock() {
+    clearQuizClock();
+    tickQuizClock();
+    quizClock = setInterval(tickQuizClock, 1000);
+  }
   /** 交卷：统一判分 → 出成绩单（auto=true 为时间到自动交卷） */
   function submitExam(auto) {
     if (!session) return navigate('#/quiz-setup');
@@ -7516,7 +7556,10 @@ const App = (() => {
         <textarea id="canon-text" class="canon-area" style="margin-top:10px" placeholder="把题目文字粘到这里…&#10;&#10;【单选】1. 电力二极管属于（ ）器件。&#10;A. 不可控器件&#10;B. 半控器件&#10;答案：B"></textarea>
         <div class="chips" style="margin-top:8px">
           <button class="chip" id="canon-drop-material">剔除材料题</button>
+          <button class="chip" id="canon-img">🖼 插入图片</button>
         </div>
+        <input type="file" id="canon-img-file" accept="image/*" multiple style="display:none">
+        <div class="muted small" id="canon-img-status"></div>
         <div class="muted small" id="canon-tidy-status"></div>
         <div class="muted small" id="canon-file-status"></div>
         <button class="btn primary big" id="canon-check" style="margin-top:10px">解析预览</button>
@@ -7564,6 +7607,9 @@ const App = (() => {
       fileStatus.textContent = '';
       importStatus.textContent = '';
       docxStatus.textContent = '';
+      imgMap = {};
+      DB.metaSet('canonImgs', {});
+      if (imgStatus) imgStatus.textContent = '';
     };
 
     /* ---- ✨ AI 整理格式：把文本框里的文字交给 AI 重排成范式（只改排版，答案照抄原卷） ---- */
@@ -7585,6 +7631,90 @@ const App = (() => {
       paintDropMat();
       toast(dropMat ? '已开启：材料题会被剔除' : '已关闭：材料题也会保留');
     };
+
+    /* ---- 🖼 插入图片（v1.13.1）----
+       点按钮选图 → 本地压到长边 1100px 的 JPEG（手机相册原图几 MB，压完 100KB 上下）→
+       在光标处插入「【图N】」占位符，图片本体临时存在 meta.canonImgs；
+       点「导入题库」时把用到的占位符连同图片一起塞进题目对象，答题/复习/详情都能看到图。 */
+    const imgStatus = document.getElementById('canon-img-status');
+    const imgInput = document.getElementById('canon-img-file');
+    let imgMap = {};
+    const imgReady = DB.metaGet('canonImgs').then(v => { imgMap = (v && typeof v === 'object') ? v : {}; paintImg(); });
+    function imgBytes() { let n = 0; for (const k in imgMap) n += String(imgMap[k] || '').length; return n; }
+    function paintImg() {
+      const n = Object.keys(imgMap).length;
+      imgStatus.textContent = n
+        ? ('已插入 ' + n + ' 张图（约 ' + Math.round(imgBytes() / 1024) + ' KB），导入时会跟着题目一起存进题库')
+        : '';
+    }
+    async function shrinkImage(file) {
+      const url = URL.createObjectURL(file);
+      try {
+        const img = await new Promise((res, rej) => {
+          const i = new Image();
+          i.onload = () => res(i);
+          i.onerror = () => rej(new Error('图片打不开'));
+          i.src = url;
+        });
+        const maxSide = 1100;
+        const w0 = img.naturalWidth || 1, h0 = img.naturalHeight || 1;
+        const scale = Math.min(1, maxSide / Math.max(w0, h0));
+        const cv = document.createElement('canvas');
+        cv.width = Math.max(1, Math.round(w0 * scale));
+        cv.height = Math.max(1, Math.round(h0 * scale));
+        const ctx = cv.getContext('2d');
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(0, 0, cv.width, cv.height);
+        ctx.drawImage(img, 0, 0, cv.width, cv.height);
+        let out = cv.toDataURL('image/jpeg', 0.9);
+        if (out.length > 260 * 1024) out = cv.toDataURL('image/jpeg', 0.65);
+        return out;
+      } finally { URL.revokeObjectURL(url); }
+    }
+    function insertAtCursor(txt) {
+      const st = typeof ta.selectionStart === 'number' ? ta.selectionStart : ta.value.length;
+      const en = typeof ta.selectionEnd === 'number' ? ta.selectionEnd : st;
+      const pre = ta.value.slice(0, st), post = ta.value.slice(en);
+      const before = (pre && pre.charAt(pre.length - 1) !== '\n') ? '\n' : '';
+      const after = (post && post.charAt(0) !== '\n') ? '\n' : '';
+      ta.value = pre + before + txt + after + post;
+      const pos = (pre + before + txt).length;
+      ta.focus();
+      ta.setSelectionRange(pos, pos);
+      invalidate();
+    }
+    document.getElementById('canon-img').onclick = () => imgInput.click();
+    imgInput.onchange = async () => {
+      const files = [...imgInput.files];
+      imgInput.value = '';
+      if (!files.length) return;
+      await imgReady;
+      imgStatus.textContent = '正在压缩图片…';
+      let added = 0, failed = 0;
+      for (const f of files) {
+        try {
+          const data = await shrinkImage(f);
+          let n = Object.keys(imgMap).length;
+          let token = '';
+          do { n++; token = '【图' + n + '】'; } while (imgMap[token]);
+          imgMap[token] = data;
+          insertAtCursor(token);
+          added++;
+        } catch (e) { failed++; }
+      }
+      await DB.metaSet('canonImgs', imgMap);
+      paintImg();
+      if (added) toast(added + ' 张图片已插入，导入时跟着题目一起存');
+      if (failed) toast(failed + ' 张没读出来，换成 JPG / PNG 再试');
+    };
+
+    /* 把题目里出现的占位符对应的图片打包（只存真正用到的，避免垃圾数据） */
+    function pickImgs(q) {
+      const all = [q.stem || '', q.explanation || ''].concat(Object.values(q.options || {})).join('\n');
+      const out = {};
+      for (const k in imgMap) if (all.indexOf(k) >= 0) out[k] = imgMap[k];
+      return Object.keys(out).length ? out : null;
+    }
 
     document.getElementById('canon-tidy').onclick = async () => {
       const raw = ta.value.trim();
@@ -7627,7 +7757,8 @@ B. 选项原文
 3. 答案只从原文里抄：遇到「【您的答案：C　正确答案：A】」时，只用「正确答案」的字母（这里取 A），绝不能把「您的答案」当成正确答案。
 4. 判断题答案写成「答案：对」或「答案：错」；多选题答案连写（如 答案：ABD）。
 5. 原文没有答案就留空，不要自己推理；拿不准的题宁可不写答案。
-6. 只输出范式文本，不要解释、不要代码块、不要序号说明。
+6. 原文里形如「【图N】」的是图片占位符（用户插入的图），必须原样保留在它所在的题目里：不要删除、不要改编号、不要挪到别的题。
+7. 只输出范式文本，不要解释、不要代码块、不要序号说明。
 ${dropMat ? DROP_MAT_RULE : ''}`;
 
         const parts = [];
@@ -7729,6 +7860,7 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
     };
 
     document.getElementById('canon-import').onclick = async () => {
+      await imgReady;
       const r = canonParsed || runCheck();
       if (!r) return;
       if (!r.stats.total) {
@@ -7749,6 +7881,8 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
       const qs = r.questions.map(q => {
         const o = { ...q, id: DB.uid(), bankId: bank.id };
         delete o._srcLine;
+        const imgs = pickImgs(q);
+        if (imgs) o.images = imgs; else delete o.images;
         return o;
       });
       await DB.questionAddMany(qs);
@@ -8657,7 +8791,7 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
           <div class="ai-stem">${escapeHtml(q.stem)}</div>
           ${opts}
           <div class="ai-ans">AI 答案：<b>${escapeHtml(q.answer || '（空）')}</b></div>
-          ${q.explanation ? `<div class="ai-exp">解析：${escapeHtml(q.explanation)}</div>` : ''}
+          ${q.explanation ? `<div class="ai-exp">解析：${fmtBody(q.explanation, q)}</div>` : ''}
           <div class="btn-row" style="margin-top:8px">
             <button class="btn primary" data-act="adopt">✓ 采纳</button>
             <button class="btn ghost" data-act="edit">✎ 修改</button>
@@ -10042,9 +10176,10 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
     $view().innerHTML = `
       <div class="quiz-head">
         <span class="q-type ${q.type}">${typeLabel[q.type]}</span>
-        ${inExam ? `<span class="exam-timer" id="exam-timer">--:--</span>`
-          : recite ? `<span class="quiz-prog">${session.pos} / ${session.total}</span>`
-          : `<span class="quiz-prog">${session.progress.done} 已答</span>`}
+        ${inExam && session.deadline ? `<span class="exam-timer" id="exam-timer">--:--</span>`
+          : `<span class="quiz-clock" id="quiz-clock">⏱ 00:00</span>`}
+        ${!inExam ? (recite ? `<span class="quiz-prog">${session.pos} / ${session.total}</span>`
+          : `<span class="quiz-prog">${session.progress.done} 已答</span>`) : ''}
         ${!inExam ? `<button class="star-btn${recite ? ' on' : ''}" id="recite-btn" title="背题模式：直接看答案，不用作答">${recite ? '✎' : '📖'}</button>` : ''}
         <button class="star-btn" id="sheet-btn" title="答题卡" style="font-size:19px">▦</button>
         <button class="star-btn" id="star-btn" title="收藏本题">☆</button>
@@ -10069,12 +10204,12 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
             ${optKeys.map(k => `
               <button class="option disabled${optIsRight(k) ? ' right' : ''}">
                 <span class="opt-key">${k}</span>
-                <span class="opt-text">${escapeHtml(q.options[k])}</span>
+                <span class="opt-text">${fmtBody(q.options[k], q)}</span>
                 ${optIsRight(k) ? '<span class="opt-mark ok">答案</span>' : ''}
               </button>`).join('')}
           </div>
           <div class="wrong-ans">答案：${q.answer ? escapeHtml(q.answer) : '（本题缺答案）'}</div>`}
-        ${q.explanation ? `<div class="judge-exp">解析：${escapeHtml(q.explanation)}</div>` : '<div class="muted small" style="margin-top:8px">（本题无解析）</div>'}
+        ${q.explanation ? `<div class="judge-exp">解析：${fmtBody(q.explanation, q)}</div>` : '<div class="muted small" style="margin-top:8px">（本题无解析）</div>'}
       </div>` : `
       <div class="card">
         <div class="stem">${renderStem(q)}</div>
@@ -10088,7 +10223,7 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
             ${optKeys.map(k => `
               <button class="option ${inExam && examPicked.toUpperCase().includes(k) ? 'picked' : ''}" data-k="${k}" ${multi ? '' : 'data-single'}>
                 <span class="opt-key">${k}</span>
-                <span class="opt-text">${escapeHtml(q.options[k])}</span>
+                <span class="opt-text">${fmtBody(q.options[k], q)}</span>
               </button>`).join('')}
           </div>
           ${multi ? `<button class="btn primary big" id="multi-submit">${inExam ? '保存答案' : '提交答案'}</button>` : ''}`}
@@ -10227,6 +10362,7 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
     const examSubmitBtn = document.getElementById('submit-exam-btn');
     if (examSubmitBtn) examSubmitBtn.onclick = () => submitExam(false);
     if (inExam && session.deadline) startExamTimer();
+    else startQuizClock();
 
     // 答题卡：跳转到独立答题卡页（总览 + 提交题库）
     if (sheetBtn) sheetBtn.onclick = () => navigate('#/quiz-sheet');
@@ -10447,8 +10583,23 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
     saveProgress();
   }
 
+  /* v1.13.1 图片：题干/选项/解析里允许出现「【图1】」占位符，
+     题目对象上的 images（占位符 → dataURL）会在这里换成真实图片。
+     没有 images 或占位符对不上时，原样显示文字，绝不会白屏。 */
+  function fmtBody(text, q) {
+    let s = escapeHtml(text == null ? '' : text);
+    const imgs = q && q.images;
+    if (imgs && typeof imgs === 'object') {
+      s = s.replace(/【图(\d+)】/g, (m, n) => {
+        const src = imgs[m];
+        return (typeof src === 'string' && src.indexOf('data:image/') === 0)
+          ? `<img class="q-img" src="${src}" alt="图${n}">` : m;
+      });
+    }
+    return s;
+  }
   function renderStem(q) {
-    let s = escapeHtml(q.stem);
+    let s = fmtBody(q.stem, q);
     if (q.type === 'fill') s = s.replace(/_{2,}/g, '<span class="blank">（　　）</span>');
     return s;
   }
@@ -10554,7 +10705,7 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
             : isP ? '<span class="opt-mark bad">你的选择</span>' : '';
           return `<button class="${cls.join(' ')}">
             <span class="opt-key">${k}</span>
-            <span class="opt-text">${escapeHtml(q.options[k])}</span>
+            <span class="opt-text">${fmtBody(q.options[k], q)}</span>
             ${mark}
           </button>`;
         }).join('')}</div>`;
@@ -10567,7 +10718,7 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
         </div>
         <div class="stem sm">${renderStem(q)}</div>
         ${body}
-        ${q.explanation ? `<div class="judge-exp sm">解析：${escapeHtml(q.explanation)}</div>` : '<div class="muted small" style="margin-top:8px">（本题无解析）</div>'}
+        ${q.explanation ? `<div class="judge-exp sm">解析：${fmtBody(q.explanation, q)}</div>` : '<div class="muted small" style="margin-top:8px">（本题无解析）</div>'}
       </div>`;
     }
 
@@ -10784,7 +10935,7 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
               ${q.answer
                 ? `<div class="wrong-ans">答案：${escapeHtml(q.answer.replace(/\|\|\|/g, ' ／ '))}</div>`
                 : `<div class="muted small" style="margin-top:8px">本题缺答案</div>`}
-              ${q.explanation ? `<div class="judge-exp sm">解析：${escapeHtml(q.explanation)}</div>` : ''}
+              ${q.explanation ? `<div class="judge-exp sm">解析：${fmtBody(q.explanation, q)}</div>` : ''}
             </article>`).join('')}
         </div>
       </section>`).join('');
@@ -10938,7 +11089,7 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
           </div>
           <div class="stem sm">${renderStem(q)}</div>
           ${q.answer ? `<div class="wrong-ans">答案：${escapeHtml(q.answer.replace(/\|\|\|/g, ' ／ '))}</div>` : '<div class="muted small" style="margin-top:8px">（本题缺答案）</div>'}
-          ${q.explanation ? `<div class="judge-exp sm">解析：${escapeHtml(q.explanation)}</div>` : ''}
+          ${q.explanation ? `<div class="judge-exp sm">解析：${fmtBody(q.explanation, q)}</div>` : ''}
         </div>`;
       }).join('');
       resEl.querySelectorAll('[data-star]').forEach(btn => {
@@ -11109,7 +11260,7 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
           <div class="stem sm">${renderStem(q)}</div>
           ${optHtml}
           <div class="wrong-ans" style="margin-top:12px">${q.answer ? '答案：' + escapeHtml(String(q.answer).replace(/\|\|\|/g, ' ／ ')) : '（本题缺答案）'}</div>
-          ${q.explanation ? `<div class="judge-exp sm">解析：${escapeHtml(q.explanation)}</div>` : ''}
+          ${q.explanation ? `<div class="judge-exp sm">解析：${fmtBody(q.explanation, q)}</div>` : ''}
           ${qnote0 ? `<div class="note-inline"><div class="note-head"><span>📝 我的笔记</span></div><div class="note-text">${escapeHtml(qnote0.text)}</div></div>` : ''}
           <div class="btn-row" style="margin-top:14px">
             <button class="btn ghost" id="qd-star">${starred ? '★ 已收藏' : '☆ 收藏'}</button>
@@ -11176,7 +11327,7 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
     const r = s.result();
     if (!r.answered && !s.exam) return;   // 学习模式一题没答就不记
     const acc = s.exam ? r.acc : (r.answered ? Math.round(r.correct / r.answered * 100) : 0);
-    const rows = reviewRows(s).map(x => ({ qid: x.q.id, ua: x.ua, status: x.status }));
+    const rows = reviewRows(s).map(x => ({ qid: x.q.id, bank: x.q.bankId, ua: x.ua, status: x.status }));
     s._recorded = true;
     try { await unmuteWrong(rows); } catch (e) { console.error('[wrong] unmute', e); }
     await historyPush({
@@ -11626,8 +11777,14 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
             <label class="dset-num"><span>复习</span><input id="dset-review" type="number" min="0" value="${dcfg.quota.review}"></label>
           </div>
         </div>
+        <div class="field" style="margin-top:10px"><span>判分时机（答题时要不要立刻看答案）</span>
+          <div class="seg" id="dset-reveal">
+            <button data-v="now" class="${(dcfg.reveal || 'now') === 'now' ? 'on' : ''}">边做边看答案</button>
+            <button data-v="after" class="${dcfg.reveal === 'after' ? 'on' : ''}">交卷后看答案</button>
+          </div>
+        </div>
         <button class="btn primary" id="dset-save">保存默认设置</button>
-        <div class="muted small" id="dset-hint" style="margin-top:8px">单个题库想单独设（题数 / 配比 / 只练某几章）：到「每日一练」页点该题库右边的 ⚙</div>
+        <div class="muted small" id="dset-hint" style="margin-top:8px">单个题库想单独设（题数 / 配比 / 只练某几章 / 判分时机）：到「每日一练」页点该题库右边的 ⚙</div>
       </div>
       <div class="card">
         <div class="card-title">AI 接口（「文件 → AI 转范式」/「AI 智能对位」使用）</div>
@@ -11733,6 +11890,14 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
       }
     };
 
+    // 判分时机：点一下即时高亮，随「保存默认设置」一起落库
+    const dsetReveal = document.getElementById('dset-reveal');
+    if (dsetReveal) dsetReveal.onclick = (e) => {
+      const b = e.target.closest('button[data-v]'); if (!b) return;
+      dsetReveal.querySelectorAll('button').forEach(x => x.classList.remove('on'));
+      b.classList.add('on');
+    };
+
     // 每日一练默认设置：数字自己填，保存后当天重排（plan 里比对 sig，对不上会重生成）
     const dHint = document.getElementById('dset-hint');
     document.getElementById('dset-save').onclick = async () => {
@@ -11745,6 +11910,8 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
       const c = await dailyCfg();
       c.size = size;
       c.quota = quota;
+      const rvBtn = document.querySelector('#dset-reveal button.on');
+      c.reveal = rvBtn && rvBtn.dataset.v === 'after' ? 'after' : 'now';
       await DB.metaSet('dailyCfg', c);
       await DB.metaSet('dailySize', size);       // 兼容旧键
       dHint.textContent = `✓ 已保存：默认每库 ${size} 题（错题 ${quota.wrong} · 新题 ${quota.fresh} · 复习 ${quota.review}，按比例凑够 ${size} 题）`;
@@ -12151,7 +12318,7 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
         standard: DAILY_QUOTA_DEFAULT,
         devil: { wrong: 4, fresh: 3, review: 1 }
       }[mode] || DAILY_QUOTA_DEFAULT;
-      c = { size: Number.isFinite(oldSize) ? oldSize : 8, quota: preset, perBank: {} };
+      c = { size: Number.isFinite(oldSize) ? oldSize : 8, quota: preset, perBank: {}, reveal: 'now' };
       await DB.metaSet('dailyCfg', c);
     }
     c.perBank = c.perBank || {};
@@ -12163,7 +12330,9 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
     const size = Math.max(1, Math.min(60, parseInt(b.size, 10) || parseInt(c.size, 10) || 8));
     const quota = normQuota(b.quota || c.quota);
     const secs = Array.isArray(b.secs) && b.secs.length ? b.secs.map(Number) : null;   // null = 该库全部章节
-    return { size, quota, secs };
+    /* 判分时机：now = 边做边判（学习模式）；after = 只记答案，交卷后统一看答案与解析 */
+    const reveal = b.reveal === 'now' || b.reveal === 'after' ? b.reveal : (c.reveal === 'after' ? 'after' : 'now');
+    return { size, quota, secs, reveal };
   }
   const dailySize = async () => (await dailyPlanCfg(null)).size;
 
@@ -12182,7 +12351,7 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
     const days = new Set();
     for (const h of (history || [])) {
       if (!h || h.label !== '每日一练' || !h.at) continue;
-      const hit = (h.rows || []).some(r => r && qid2bank.get(r.qid) === bankId);
+      const hit = (h.rows || []).some(r => r && (r.bank === bankId || (r.bank == null && qid2bank && qid2bank.get(r.qid) === bankId)));
       if (hit) days.add(Daily.dateKey(h.at));
     }
     const today = new Date(todayKeyStr + 'T00:00:00');
@@ -12228,25 +12397,6 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
     map[bankId] = meta;
     await DB.metaSet('dailyBanks', map);
     return meta;
-  }
-
-  /** 每个题库今天的这一组 + 连续天数（未完成在前） */
-  async function dailyOverview(banks, allQ, hist) {
-    const map = await dailyBanksMap();
-    const latest = await DB.latestByQuestion();
-    const qid2bank = new Map(allQ.map(q => [q.id, q.bankId]));
-    const out = [];
-    for (const b of banks) {
-      if (b.frozen) continue;   // 冻结的题库不参与每日一练
-      const qs = allQ.filter(q => q.bankId === b.id && q.answer);
-      if (!qs.length) continue;
-      const meta = await planForBank(b.id, qs, latest, map);
-      let streak = { days: 0, todayDone: false };
-      try { streak = bankStreak(hist || [], qid2bank, b.id, todayKey()); } catch (e) { console.error('[daily] streak', e); }
-      out.push({ bank: b, meta, streak });
-    }
-    out.sort((a, b) => (a.meta.done ? 1 : 0) - (b.meta.done ? 1 : 0) || (b.bank.count || 0) - (a.bank.count || 0));
-    return out;
   }
 
   /* 单个题库的每日一练设置：题数 / 配比 / 章节。
@@ -12314,6 +12464,15 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
             </div>
             <div class="dc-ratio-bar" aria-hidden="true"><i id="dc-bar-wrong"></i><i id="dc-bar-fresh"></i><i id="dc-bar-review"></i></div>
             <p class="dc-help">按比例凑够每日题量，某类题不够时自动用其他题补齐。</p>
+          </section>
+
+          <section class="dc-section">
+            <div class="dc-section-title"><b>判分时机</b><span>交卷后看答案更像做题，不会边做边被提示</span></div>
+            <div class="seg dc-reveal" id="dc-reveal">
+              <button data-v="def" class="${b.reveal ? '' : 'on'}">跟随默认</button>
+              <button data-v="now" class="${b.reveal === 'now' ? 'on' : ''}">边做边看</button>
+              <button data-v="after" class="${b.reveal === 'after' ? 'on' : ''}">交卷后看</button>
+            </div>
           </section>
 
           ${secRows.length ? `<section class="dc-section dc-scope-section">
@@ -12404,7 +12563,7 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
       const cfg = await dailyCfg();
       const cur = cfg.perBank[bankId] || {};
       cfg.perBank[bankId] = Object.assign({}, cur, patch);
-      for (const k of ['size', 'quota', 'secs']) {
+      for (const k of ['size', 'quota', 'secs', 'reveal']) {
         const v = cfg.perBank[bankId][k];
         if (v == null || (Array.isArray(v) && !v.length) || (k === 'size' && !v)) delete cfg.perBank[bankId][k];
       }
@@ -12417,7 +12576,12 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
       toast(message || '已保存，今天的题已按新设置重排');
       render();
     };
-    mask.querySelector('#dc-reset').onclick = () => write({ size: null, quota: null, secs: null }, '已恢复全局默认设置');
+    mask.querySelector('#dc-reveal').onclick = (e) => {
+      const btn = e.target.closest('button[data-v]'); if (!btn) return;
+      mask.querySelectorAll('#dc-reveal button').forEach(x => x.classList.remove('on'));
+      btn.classList.add('on');
+    };
+    mask.querySelector('#dc-reset').onclick = () => write({ size: null, quota: null, secs: null, reveal: null }, '已恢复全局默认设置');
     mask.querySelector('#dc-save').onclick = () => {
       const sizeV = parseInt(mask.querySelector('#dc-size').value, 10);
       const q = {
@@ -12427,18 +12591,21 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
       };
       if ([q.wrong, q.fresh, q.review].some(v => Number.isFinite(v) && v < 0)) return toast('配比不能小于 0');
       const hasQuota = [q.wrong, q.fresh, q.review].some(v => Number.isFinite(v));
+      const rvBtn = mask.querySelector('#dc-reveal button.on');
+      const reveal = rvBtn && rvBtn.dataset.v !== 'def' ? rvBtn.dataset.v : null;
       write({
         size: Number.isFinite(sizeV) ? Math.max(1, Math.min(60, sizeV)) : null,
         quota: hasQuota ? normQuota(q) : null,
-        secs: sel.size ? [...sel] : null
+        secs: sel.size ? [...sel] : null,
+        reveal
       });
     };
     document.body.appendChild(mask);
   }
 
-  /* 每日一练：先立骨架（题库名、设置按钮立刻可点），再逐库把「今天这几题」补上。
-     一万题的手机上，原来要等全部题目从库里读出来才出页面，这就是那一下卡；
-     现在整页立刻出现，数字一个个填进来，主线程每库之间让一帧。 */
+  /* 每日一练：首屏一次画成（不闪），随后只把还没算出来的行「就地填数」。
+     缓存里今天这一组题单还在的库，直接显示，不读题目表；新的一天或改过设置才现算。
+     行顺序一次定好、之后不再重排 —— 原来算完统一重排，卡片会整块跳一下，就是那个闪。 */
   async function pageDaily() {
     topbar('每日一练', '#/home');
     const view = $view();
@@ -12452,113 +12619,149 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
     const [map, hist, dcfg0] = await Promise.all([dailyBanksMap(), historyList(), dailyCfg()]);
     const today = todayKey();
     const alive = () => view.isConnected && !!view.querySelector('.daily-overview');
+    const cfgOf = (id) => {
+      const b = (id && dcfg0.perBank[id]) || {};
+      const size = Math.max(1, Math.min(60, parseInt(b.size, 10) || parseInt(dcfg0.size, 10) || 8));
+      const quota = normQuota(b.quota || dcfg0.quota);
+      const secs = Array.isArray(b.secs) && b.secs.length ? b.secs.map(Number) : null;
+      const reveal = b.reveal === 'now' || b.reveal === 'after' ? b.reveal : (dcfg0.reveal === 'after' ? 'after' : 'now');
+      return { size, quota, secs, reveal };
+    };
+    const sigOf = (c) => `${c.size}|${c.quota.wrong}-${c.quota.fresh}-${c.quota.review}|${(c.secs || []).join(',')}`;
 
-    /* 先按「缓存里已知的今日完成状态 + 题量」排一次，行顺序基本就是最终顺序 */
-    const order = banks.map(b => {
+    const rows = [];
+    for (const b of banks) {
+      const cfg = cfgOf(b.id);
       const s0 = map[b.id];
-      const done = !!(s0 && s0.date === today && s0.done);
-      return { bank: b, done };
-    }).sort((a, b) => (a.done ? 1 : 0) - (b.done ? 1 : 0) || (b.bank.count || 0) - (a.bank.count || 0));
-    const done0 = order.filter(o => o.done).length;
+      const fresh = !!(s0 && s0.date === today && Array.isArray(s0.qids) && s0.qids.length && s0.sig === sigOf(cfg));
+      rows.push({
+        bank: b, cfg, fresh,
+        done: fresh && !!s0.done,
+        total: fresh ? (s0.total || s0.qids.length) : cfg.size,
+        breakdown: fresh ? s0.breakdown : null,
+        correct: fresh ? s0.correct : 0,
+        streak: fresh && Number.isFinite(s0.streak) ? s0.streak : null
+      });
+    }
+    rows.sort((a, b) => (a.done ? 1 : 0) - (b.done ? 1 : 0) || (b.bank.count || 0) - (a.bank.count || 0));
+
+    let doneCount = rows.filter(r => r.done).length;
+    let totalRows = rows.length;
+
+    const rowHtml = (r) => `
+      <div class="card daily-bank-card${r.done ? ' done' : ''}" data-row="${r.bank.id}">
+        <div class="daily-bank-head">
+          <b>${escapeHtml(r.bank.name)}</b>
+          <button class="daily-cfg" data-cfg="${r.bank.id}" title="这个题库的每日一练设置" aria-label="设置 ${escapeHtml(r.bank.name)} 的每日一练">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.83 2.83-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.03 1.56V21h-4v-.08A1.7 1.7 0 0 0 9 19.37a1.7 1.7 0 0 0-1.88.34l-.06.06-2.83-2.83.06-.06A1.7 1.7 0 0 0 4.63 15 1.7 1.7 0 0 0-1.55-1H3v-4h.08A1.7 1.7 0 0 0 4.63 9a1.7 1.7 0 0 0-.34-1.88l-.06-.06 2.83-2.83.06.06A1.7 1.7 0 0 0 9 4.63h.01A1.7 1.7 0 0 0 10 3.08V3h4v.08A1.7 1.7 0 0 0 15 4.63a1.7 1.7 0 0 0 1.88-.34l.06-.06 2.83 2.83-.06.06A1.7 1.7 0 0 0 19.37 9v.01A1.7 1.7 0 0 0 20.92 10H21v4h-.08A1.7 1.7 0 0 0 19.4 15z"></path></svg>
+          </button>
+        </div>
+        <div class="daily-bank-tags"><span>连续 ${r.streak == null ? '—' : r.streak} 天</span><span>${r.cfg.size} 题 / 天</span>${r.cfg.secs ? `<span>只练 ${r.cfg.secs.length} 组</span>` : '<span>全部章节</span>'}</div>
+        <div class="daily-bank-meta">${r.done
+          ? `今天已完成 · 答对 ${r.correct || 0} / ${r.total || 0} 题`
+          : `今天 ${r.total || r.cfg.size} 题${bdText(r.breakdown) ? ' · ' + bdText(r.breakdown) : ''}`}</div>
+        <div class="daily-bank-bottom">
+          <div class="daily-bank-progress"><i style="width:${r.done ? 100 : 0}%"></i></div>
+          <button class="btn ${r.done ? 'ghost' : 'primary'}" data-go="${r.bank.id}" data-again="${r.done ? 1 : 0}">${r.done ? '再来一组' : '开始练习'}</button>
+        </div>
+      </div>`;
 
     view.innerHTML = `
       <div class="daily-overview">
         <div class="daily-overview-main">
-          <div><span>今日练习</span><b><i id="daily-done">${done0}</i><small> / ${order.length}</small></b></div>
-          <strong id="daily-left">${done0 === order.length ? '今日全部完成' : `还剩 ${order.length - done0} 个题库`}</strong>
+          <div><span>今日练习</span><b><i id="daily-done">${doneCount}</i><small> / ${totalRows}</small></b></div>
+          <strong id="daily-left">${doneCount === totalRows ? '今日全部完成' : `还剩 ${totalRows - doneCount} 个题库`}</strong>
         </div>
-        <div class="daily-overview-bar"><i id="daily-bar" style="width:${Math.round(done0 * 100 / Math.max(1, order.length))}%"></i></div>
-        <p>默认每库 ${dcfg0.size} 题 · 错 ${dcfg0.quota.wrong} / 新 ${dcfg0.quota.fresh} / 复 ${dcfg0.quota.review}。点右侧设置可单独调整题量、配比和章节。</p>
+        <div class="daily-overview-bar"><i id="daily-bar" style="width:${Math.round(doneCount * 100 / Math.max(1, totalRows))}%"></i></div>
+        <p>默认每库 ${dcfg0.size} 题 · 错 ${dcfg0.quota.wrong} / 新 ${dcfg0.quota.fresh} / 复 ${dcfg0.quota.review}${dcfg0.reveal === 'after' ? ' · 交卷后看答案' : ''}。点右侧设置可单独调整题量、配比、章节和判分时机。</p>
       </div>
-      ${order.map(({ bank }) => `
-      <div class="card daily-bank-card pending" data-row="${bank.id}">
-        <div class="daily-bank-head">
-          <b>${escapeHtml(bank.name)}</b>
-          <button class="daily-cfg" data-cfg="${bank.id}" title="这个题库的每日一练设置" aria-label="设置 ${escapeHtml(bank.name)} 的每日一练">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.83 2.83-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.03 1.56V21h-4v-.08A1.7 1.7 0 0 0 9 19.37a1.7 1.7 0 0 0-1.88.34l-.06.06-2.83-2.83.06-.06A1.7 1.7 0 0 0 4.63 15 1.7 1.7 0 0 0 3.08 14H3v-4h.08A1.7 1.7 0 0 0 4.63 9a1.7 1.7 0 0 0-.34-1.88l-.06-.06 2.83-2.83.06.06A1.7 1.7 0 0 0 9 4.63h.01A1.7 1.7 0 0 0 10 3.08V3h4v.08A1.7 1.7 0 0 0 15 4.63a1.7 1.7 0 0 0 1.88-.34l.06-.06 2.83 2.83-.06.06A1.7 1.7 0 0 0 19.37 9v.01A1.7 1.7 0 0 0 20.92 10H21v4h-.08A1.7 1.7 0 0 0 19.4 15z"></path></svg>
-          </button>
-        </div>
-        <div class="daily-bank-tags"><span>连续 — 天</span><span>…</span></div>
-        <div class="daily-bank-meta">正在统计这个题库…</div>
-      </div>`).join('')}`;
+      <div class="daily-rows">${rows.map(rowHtml).join('')}</div>`;
 
     view.querySelectorAll('button[data-cfg]').forEach(btn => {
       btn.onclick = async (ev) => { ev.stopPropagation(); await openDailyCfg(btn.dataset.cfg); };
     });
+    view.querySelectorAll('button[data-go]').forEach(btn => {
+      btn.onclick = () => startDaily(btn.dataset.go, btn.dataset.again === '1');
+    });
 
-    let doneCount = done0, totalRows = order.length;
-    const syncOverview = () => {
+    function syncOverview() {
       const d = view.querySelector('#daily-done'), left = view.querySelector('#daily-left'), bar = view.querySelector('#daily-bar');
       if (!d || !left || !bar) return;
       d.textContent = doneCount;
       left.textContent = doneCount >= totalRows ? '今日全部完成' : `还剩 ${totalRows - doneCount} 个题库`;
       bar.style.width = Math.round(doneCount * 100 / Math.max(1, totalRows)) + '%';
-    };
+    }
+    function applyRow(r) {
+      const el = view.querySelector(`.daily-bank-card[data-row="${r.bank.id}"]`);
+      if (!el) return;
+      el.classList.toggle('done', !!r.done);
+      const tags = el.querySelector('.daily-bank-tags');
+      if (tags) {
+        const secTag = r.cfg.secs ? `<span>只练 ${r.cfg.secs.length} 组</span>` : '<span>全部章节</span>';
+        tags.innerHTML = `<span>连续 ${r.streak == null ? '—' : r.streak} 天</span><span>${r.cfg.size} 题 / 天</span>${secTag}`;
+      }
+      const metaEl = el.querySelector('.daily-bank-meta');
+      if (metaEl) {
+        metaEl.textContent = r.done
+          ? `今天已完成 · 答对 ${r.correct || 0} / ${r.total || 0} 题`
+          : `今天 ${r.total || r.cfg.size} 题${bdText(r.breakdown) ? ' · ' + bdText(r.breakdown) : ''}`;
+      }
+      const barEl = el.querySelector('.daily-bank-progress i');
+      if (barEl) barEl.style.width = (r.done ? 100 : 0) + '%';
+      const go = el.querySelector('button[data-go]');
+      if (go) {
+        go.className = 'btn ' + (r.done ? 'ghost' : 'primary');
+        go.textContent = r.done ? '再来一组' : '开始练习';
+        go.dataset.again = r.done ? '1' : '0';
+      }
+    }
+    function dropRow(r) {
+      const el = view.querySelector(`.daily-bank-card[data-row="${r.bank.id}"]`);
+      if (el) el.remove();
+      if (r.done) doneCount--;
+      totalRows--;
+      syncOverview();
+    }
 
-    /* 一个库一个库地算：只取这个库的轻量字段，算完立刻画（攒够 12ms 才让帧） */
+    /* 还没算的行，一个一个补（每行都就地改文字，不重建卡片、不换顺序） */
     let since = performance.now();
-    for (const { bank } of order) {
+    let streakDirty = false;
+    for (const r of rows) {
       if (!alive()) return;
-      const row = view.querySelector(`.daily-bank-card[data-row="${bank.id}"]`);
-      if (!row) continue;
-      let out = null;
-      try {
-        const light = await DB.pickByBank(bank.id, ['id', 'answer', 'secIdx']);
-        const qs = light.filter(q => q.answer);
-        if (qs.length) {
-          const latest = await DB.latestByBank(bank.id);
-          const meta = await planForBank(bank.id, qs, latest, map);
-          const ids = new Set(light.map(q => q.id));
-          let streak = { days: 0, todayDone: false };
-          try { streak = bankStreak(hist || [], { get: (qid) => (ids.has(qid) ? bank.id : undefined) }, bank.id, today); } catch (e) { console.error('[daily] streak', e); }
-          const cfg = await dailyPlanCfg(bank.id);
-          out = { bank, meta, streak, cfg };
+      if (r.fresh) {
+        if (r.streak == null) {
+          try {
+            const ids = new Set(await DB.idsByBank(r.bank.id));
+            r.streak = bankStreak(hist || [], { get: (qid) => (ids.has(qid) ? r.bank.id : undefined) }, r.bank.id, today).days || 0;
+            if (map[r.bank.id]) { map[r.bank.id].streak = r.streak; streakDirty = true; }
+            applyRow(r);
+          } catch (e) { console.error('[daily] streak', e); }
         }
+        continue;
+      }
+      try {
+        /* 带上 bankId：Daily.plan 会按 bankId 过滤题库，少了这个字段整库题都被判成「不归这个库」→ 空计划 */
+        const light = await DB.pickByBank(r.bank.id, ['id', 'bankId', 'answer', 'secIdx']);
+        const qs = light.filter(q => q.answer);
+        if (!qs.length) { dropRow(r); continue; }
+        const latest = await DB.latestByBank(r.bank.id);
+        const meta = await planForBank(r.bank.id, qs, latest, map);
+        r.done = !!meta.done;
+        r.total = meta.total || (meta.qids || []).length;
+        r.breakdown = meta.breakdown;
+        r.correct = meta.correct || 0;
+        const ids = new Set(light.map(q => q.id));
+        r.streak = bankStreak(hist || [], { get: (qid) => (ids.has(qid) ? r.bank.id : undefined) }, r.bank.id, today).days || 0;
+        if (map[r.bank.id]) { map[r.bank.id].streak = r.streak; streakDirty = true; }
+        if (r.done) doneCount++;
+        applyRow(r);
+        syncOverview();
       } catch (e) {
         console.error('[daily] row', e);
       }
-      if (!alive()) return;
-      if (!out) {
-        /* 这个库没有带答案的题：与旧版一致，直接不列出来 */
-        row.remove();
-        totalRows--;
-        syncOverview();
-        continue;
-      }
-      const { meta, streak, cfg } = out;
-      if (meta.done && !order.find(o => o.bank.id === bank.id).done) doneCount++;
-      else if (!meta.done && order.find(o => o.bank.id === bank.id).done) doneCount--;
-      order.find(o => o.bank.id === bank.id).done = !!meta.done;
-      row.classList.remove('pending');
-      row.classList.toggle('done', !!meta.done);
-      row.innerHTML = `
-        <div class="daily-bank-head">
-          <b>${escapeHtml(bank.name)}</b>
-          <button class="daily-cfg" data-cfg="${bank.id}" title="这个题库的每日一练设置" aria-label="设置 ${escapeHtml(bank.name)} 的每日一练">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.83 2.83-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.03 1.56V21h-4v-.08A1.7 1.7 0 0 0 9 19.37a1.7 1.7 0 0 0-1.88.34l-.06.06-2.83-2.83.06-.06A1.7 1.7 0 0 0 4.63 15 1.7 1.7 0 0 0 3.08 14H3v-4h.08A1.7 1.7 0 0 0 4.63 9a1.7 1.7 0 0 0-.34-1.88l-.06-.06 2.83-2.83.06.06A1.7 1.7 0 0 0 9 4.63h.01A1.7 1.7 0 0 0 10 3.08V3h4v.08A1.7 1.7 0 0 0 15 4.63a1.7 1.7 0 0 0 1.88-.34l.06-.06 2.83 2.83-.06.06A1.7 1.7 0 0 0 19.37 9v.01A1.7 1.7 0 0 0 20.92 10H21v4h-.08A1.7 1.7 0 0 0 19.4 15z"></path></svg>
-          </button>
-        </div>
-        <div class="daily-bank-tags"><span>连续 ${streak.days || 0} 天</span><span>${cfg.size} 题 / 天</span>${cfg.secs ? `<span>只练 ${cfg.secs.length} 组</span>` : '<span>全部章节</span>'}</div>
-        <div class="daily-bank-meta">${meta.done
-          ? `今天已完成 · 答对 ${meta.correct ?? 0} / ${meta.total || 0} 题`
-          : `今天 ${meta.total || 0} 题${bdText(meta.breakdown) ? ' · ' + bdText(meta.breakdown) : ''}`}</div>
-        <div class="daily-bank-bottom">
-          <div class="daily-bank-progress"><i style="width:${meta.done ? 100 : 0}%"></i></div>
-          <button class="btn ${meta.done ? 'ghost' : 'primary'}" data-go="${bank.id}" data-again="${meta.done ? 1 : 0}">${meta.done ? '再来一组' : '开始练习'}</button>
-        </div>`;
-      row.querySelector('button[data-go]').onclick = () => startDaily(bank.id, !!meta.done);
-      row.querySelector('button[data-cfg]').onclick = async (ev) => { ev.stopPropagation(); await openDailyCfg(bank.id); };
-      syncOverview();
       if (performance.now() - since > 12) { await nextPaint(); since = performance.now(); }
     }
-
-    /* 全部算完后按「未完成在前」重排一次，顺序与旧版一致 */
-    if (!alive()) return;
-    [...order].sort((a, b) => (a.done ? 1 : 0) - (b.done ? 1 : 0) || (b.bank.count || 0) - (a.bank.count || 0))
-      .forEach(({ bank }) => {
-        const row = view.querySelector(`.daily-bank-card[data-row="${bank.id}"]`);
-        if (row) view.appendChild(row);
-      });
+    if (streakDirty) { try { await DB.metaSet('dailyBanks', map); } catch (e) { /* 静默 */ } }
   }
 
   async function startDaily(bankId, again) {
@@ -12588,7 +12791,10 @@ ${dropMat ? DROP_MAT_RULE : ''}`;
     if (!list.length) return toast('这一组题可能已被删除，重试一次');
     const ok = await guardUnfinishedSession();
     if (!ok) return;
-    session = new QuizSession(list, { shuffle: false, mode: 'daily' });
+    /* 交卷后看答案：复用考试机制（只记答案不判分、交卷时统一判分并写记录），
+       但不设时长（minutes: 0 = 不限时），所以不会自动交卷。 */
+    const revealCfg = await dailyPlanCfg(bankId);
+    session = new QuizSession(list, { shuffle: false, mode: 'daily', exam: revealCfg.reveal === 'after', minutes: 0 });
     if (!again) session._daily = { bankId, date: meta.date, total: list.length };
     navigate('#/quiz');
   }

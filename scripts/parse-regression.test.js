@@ -147,3 +147,22 @@ B. 晶闸管
   assert.strictEqual(r.questions[0].type, 'multi');
   assert.strictEqual(r.questions[0].answer, 'A');
 });
+/* ---- 图片占位符「【图N】」不能被当成未知标记吞掉 ----
+   v1.13.1 加了「插入图片」：占位符走的是【…】标记同一套正则，旧逻辑把「【图1】」当
+   未识别标记丢掉，于是导入后题干里没有占位符、图片也不跟着题目存（肉眼只能看到图没了） */
+test('题干/解析里的【图N】原样保留，不被标记清理吃掉', () => {
+  const r = parse(`1. 如图所示电路，开关 S 闭合后电流表的示数为？【图1】
+A. 0.5 A
+B. 1 A
+C. 2 A
+D. 4 A
+答案：B
+解析：串联分压。【图2】`);
+  assert.strictEqual(r.questions.length, 1);
+  const q = r.questions[0];
+  assert.match(q.stem, /【图1】/);
+  assert.match(q.stem, /电流表的示数为/);
+  assert.match(q.explanation, /【图2】/);
+  assert.strictEqual(q.answer, 'B');
+  assert.strictEqual((r.warnings || []).filter((w) => /图/.test(String(w))).length, 0);
+});
