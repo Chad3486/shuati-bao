@@ -7880,10 +7880,12 @@ const App = (() => {
 
     /* 把文本里的图片位按出现顺序换成【图N】，并把对应的图登记到 imgMap。
        返回 { text, used }，used 是这次真正带上的图片张数。 */
+    /* 单次导入最多带上的内嵌图片张数；超出部分的图片位保留「【图片】」标记，不吞题 */
+    const MAX_DOC_IMAGES = 500;
     async function attachDocImages(text, images) {
       if (!images || !images.length) return { text, used: 0 };
       const ready = [];
-      for (const im of images.slice(0, 200)) {
+      for (const im of images.slice(0, MAX_DOC_IMAGES)) {
         const d = im && im.dataUrl ? await shrinkDataUrl(im.dataUrl) : null;
         if (d) ready.push(d);
       }
