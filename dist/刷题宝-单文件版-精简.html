@@ -687,39 +687,6 @@ body {
 .stat-cell b { display: block; font-size: clamp(18px, 5.6vw, 22px); }
 .stat-cell span { font-size: 12px; color: var(--muted); }
 
-/* 柱状图：修复横向溢出。
-   关键点：① .col 允许收缩（min-width:0）② 柱高基准改为 .col-track（不含日期标签，
-   标签不会再被挤出列外）③ 容器 overflow-x:auto 兜底，超窄屏改为横向滚动而非溢出卡片 */
-.chart {
-  display: flex; align-items: flex-end; gap: 4px; height: 150px; padding-top: 10px;
-  overflow-x: auto; overflow-y: hidden;
-  scrollbar-width: none; -webkit-overflow-scrolling: touch;
-}
-.chart::-webkit-scrollbar { display: none; }
-.col {
-  flex: 1 1 0; min-width: 0; height: 100%;
-  display: flex; flex-direction: column; align-items: center;
-}
-.col-track { flex: 1 1 auto; width: 100%; min-height: 0; display: flex; align-items: flex-end; justify-content: center; }
-.col-bar {
-  width: 68%; max-width: 20px; min-width: 5px; min-height: 3px;
-  background: linear-gradient(180deg, var(--primary), var(--primary-dark));
-  border-radius: 5px 5px 2px 2px;
-  transition: height .35s ease;
-}
-/* v1.8.33：柱形图每根柱下面补「数字 + 日期/题量」两行小字——
-   以前答题量图只标日期，看不到那天答了几题（只能点住看 title） */
-.col-label { flex: 0 0 auto; font-size: 9px; color: var(--muted); margin-top: 5px; white-space: nowrap;
-  display: flex; flex-direction: column; align-items: center; gap: 1px; line-height: 1.15; }
-.col-label .lb-num { font-size: 10px; font-weight: 600; color: var(--text); }
-.col-label .lb-sub { font-size: 9px; color: var(--muted); }
-/* 日期标签：宽屏显示「月-日」，窄屏自动缩成「日」，避免 14 列标签互相挤压 */
-.col-label .lb-mini { display: none; }
-@media (max-width: 400px) {
-  .col-label .lb-full { display: none; }
-  .col-label .lb-mini { display: inline; }
-}
-
 /* ---------- 设置 ---------- */
 .field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; }
 .field span { font-size: 13px; color: var(--muted); }
@@ -1337,11 +1304,8 @@ button:focus-visible, summary:focus-visible, [role="button"]:focus-visible {
 .stats-history span { font-size: 15px; font-weight: 650; }
 .stats-history b { color: var(--primary); font-size: 13px; }
 .stats-history i { margin-left: 5px; color: var(--muted); font-size: 20px; font-style: normal; vertical-align: -1px; }
-.trend-card { padding: 0; overflow: hidden; }
-.trend-body { padding: 0 16px 16px; border-top: 1px solid var(--line); }
-.trend-title { margin: 16px 0 10px; font-size: 14px; font-weight: 650; }
 
-/* ---------- 统计页 v2：概况、行动、趋势、章节、记录 ---------- */
+/* ---------- 统计页 v2：概况、行动、库进度、近 7 天、记录 ---------- */
 .stats-overview { display: flex; align-items: center; gap: 16px; margin-bottom: 10px; padding: 16px; }
 .overview-ring {
   --acc: 0; flex: 0 0 auto; width: 104px; height: 104px; padding: 7px; border-radius: 50%;
@@ -1412,12 +1376,6 @@ button:focus-visible, summary:focus-visible, [role="button"]:focus-visible {
 .recent-acc.weak { color: var(--bad); }
 .recent-item > i { color: var(--muted); font-size: 18px; font-style: normal; }
 .stats-empty { padding: 14px 0 6px; color: var(--muted); font-size: 12px; line-height: 1.6; }
-.stats-more { margin-bottom: 10px; }
-.stats-more .ability-summary {
-  margin: 14px 0 0; padding: 0 0 14px; background: transparent; border: 0;
-  border-bottom: 1px solid var(--line); border-radius: 0; box-shadow: none;
-}
-
 @media (max-width: 380px) {
   #view { padding-left: 12px; padding-right: 12px; }
   .ability-metric b { font-size: 21px; }
@@ -11087,8 +11045,6 @@ const App = (() => {
     /* 记录、练习历史、题库、收藏并行读取；统计页不再串行等待。 */
     const [summary, hist, banks, starQs] = await Promise.all([recordsSummary(), historyList(), DB.bankList(), DB.starQuestions()]);
     const s = { total: summary.total, correct: summary.correct, byDay: summary.byDay };
-    const days = Object.entries(s.byDay).sort().slice(-14);
-    const max = Math.max(1, ...days.map(([, v]) => v.total));
     const week = StatsModel.recentDays(s.byDay, 7);
     const prev = StatsModel.recentDays(s.byDay, 14).slice(0, 7);
     const weekSummary = StatsModel.periodSummary(week);
@@ -11170,31 +11126,7 @@ const App = (() => {
             <span class="recent-acc ${rec.acc >= 60 ? 'good' : 'weak'}">${rec.acc}${rec.exam ? '分' : '%'}</span><i>›</i>
           </button>`).join('')}</div>`
         : '<div class="stats-empty">完成练习或考试后，可在这里快速回看。</div>'}
-      </section>
-
-      <details class="card trend-card stats-more">
-        <summary><b>更多分析</b><span>能力估分 · 近 14 日趋势</span><i>›</i></summary>
-        <div class="trend-body">
-          <div id="ability-card">${abilityCardHtml(null, s.total)}</div>
-          <section><div class="trend-title">近 14 日答题量</div>
-          ${days.length ? `<div class="chart">
-            ${days.map(([d, v]) => `<div class="col" title="${d}：${v.total} 题">
-              <div class="col-track"><div class="col-bar" style="height:${Math.round(v.total / max * 100)}%"></div></div>
-              <span class="col-label"><b class="lb-num">${v.total}</b><span class="lb-full">${d.slice(5)}</span><span class="lb-mini">${d.slice(8)}</span></span></div>`).join('')}
-          </div>` : '<div class="muted">暂无答题记录</div>'}
-          </section>
-          <section><div class="trend-title">近 14 日正确率</div>
-          ${days.length ? `<div class="chart">
-            ${days.map(([d, v]) => {
-              const a = v.total ? Math.round(v.correct / v.total * 100) : 0;
-              return `<div class="col" title="${d}：${a}%（${v.correct}/${v.total}）">
-                <div class="col-track"><div class="col-bar" style="height:${v.total ? Math.max(a, 3) : 3}%;background:${v.total && a >= 60 ? 'var(--ok,#3ba776)' : 'var(--bad,#e05656)'}"></div></div>
-                <span class="col-label"><b class="lb-num" style="color:${v.total && a >= 60 ? 'var(--ok,#3ba776)' : 'var(--bad,#e05656)'}">${a}%</b><span class="lb-sub">${v.total} 题</span></span></div>`;
-            }).join('')}
-          </div>` : '<div class="muted">暂无答题记录</div>'}
-          </section>
-        </div>
-      </details>`;
+      </section>`;
 
     view.querySelectorAll('[data-hid]').forEach(el => {
       el.onclick = () => navigate('#/history/' + el.dataset.hid);
@@ -11238,24 +11170,6 @@ const App = (() => {
             <span class="bank-prog-top"><span class="bank-prog-name">${escapeHtml(r.b.name || '未命名')}${r.b.frozen ? '<span class="bank-tag">冻结</span>' : ''}</span><span class="bank-prog-num">${r.done}/${r.total}</span></span>
             <span class="prog-track"><i class="prog-fill" style="width:${r.pct}%"></i></span>
           </button>`).join('') : '<div class="stats-empty">还没有题库</div>'}`;
-    }
-
-    /* 能力估分：命中缓存就立刻出卡；没缓存先画「计算中」，让页面先出来再算 */
-    const cachedEst = (s.total && abilityCache && abilityCache.key === abilityKey(allQ, hist)) ? abilityCache.est : null;
-    const abilityEl = document.getElementById('ability-card');
-    if (abilityEl && cachedEst) abilityEl.innerHTML = abilityCardHtml(cachedEst, s.total);
-    if (!cachedEst && s.total > 0) {
-      setTimeout(async () => {
-        const el = document.getElementById('ability-card');
-        if (!el || !el.isConnected) return;
-        try {
-          const est = (await abilityCompute(allQ, hist)).est;
-          const live = document.getElementById('ability-card');
-          if (live) live.innerHTML = abilityCardHtml(est, s.total);
-        } catch (e) {
-          console.error('[ability] 统计页估分失败', e);
-        }
-      }, 0);
     }
   }
 

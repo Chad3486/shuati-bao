@@ -4405,8 +4405,6 @@ const App = (() => {
     /* 记录、练习历史、题库、收藏并行读取；统计页不再串行等待。 */
     const [summary, hist, banks, starQs] = await Promise.all([recordsSummary(), historyList(), DB.bankList(), DB.starQuestions()]);
     const s = { total: summary.total, correct: summary.correct, byDay: summary.byDay };
-    const days = Object.entries(s.byDay).sort().slice(-14);
-    const max = Math.max(1, ...days.map(([, v]) => v.total));
     const week = StatsModel.recentDays(s.byDay, 7);
     const prev = StatsModel.recentDays(s.byDay, 14).slice(0, 7);
     const weekSummary = StatsModel.periodSummary(week);
@@ -4488,31 +4486,7 @@ const App = (() => {
             <span class="recent-acc ${rec.acc >= 60 ? 'good' : 'weak'}">${rec.acc}${rec.exam ? '分' : '%'}</span><i>›</i>
           </button>`).join('')}</div>`
         : '<div class="stats-empty">完成练习或考试后，可在这里快速回看。</div>'}
-      </section>
-
-      <details class="card trend-card stats-more">
-        <summary><b>更多分析</b><span>能力估分 · 近 14 日趋势</span><i>›</i></summary>
-        <div class="trend-body">
-          <div id="ability-card">${abilityCardHtml(null, s.total)}</div>
-          <section><div class="trend-title">近 14 日答题量</div>
-          ${days.length ? `<div class="chart">
-            ${days.map(([d, v]) => `<div class="col" title="${d}：${v.total} 题">
-              <div class="col-track"><div class="col-bar" style="height:${Math.round(v.total / max * 100)}%"></div></div>
-              <span class="col-label"><b class="lb-num">${v.total}</b><span class="lb-full">${d.slice(5)}</span><span class="lb-mini">${d.slice(8)}</span></span></div>`).join('')}
-          </div>` : '<div class="muted">暂无答题记录</div>'}
-          </section>
-          <section><div class="trend-title">近 14 日正确率</div>
-          ${days.length ? `<div class="chart">
-            ${days.map(([d, v]) => {
-              const a = v.total ? Math.round(v.correct / v.total * 100) : 0;
-              return `<div class="col" title="${d}：${a}%（${v.correct}/${v.total}）">
-                <div class="col-track"><div class="col-bar" style="height:${v.total ? Math.max(a, 3) : 3}%;background:${v.total && a >= 60 ? 'var(--ok,#3ba776)' : 'var(--bad,#e05656)'}"></div></div>
-                <span class="col-label"><b class="lb-num" style="color:${v.total && a >= 60 ? 'var(--ok,#3ba776)' : 'var(--bad,#e05656)'}">${a}%</b><span class="lb-sub">${v.total} 题</span></span></div>`;
-            }).join('')}
-          </div>` : '<div class="muted">暂无答题记录</div>'}
-          </section>
-        </div>
-      </details>`;
+      </section>`;
 
     view.querySelectorAll('[data-hid]').forEach(el => {
       el.onclick = () => navigate('#/history/' + el.dataset.hid);
@@ -4556,24 +4530,6 @@ const App = (() => {
             <span class="bank-prog-top"><span class="bank-prog-name">${escapeHtml(r.b.name || '未命名')}${r.b.frozen ? '<span class="bank-tag">冻结</span>' : ''}</span><span class="bank-prog-num">${r.done}/${r.total}</span></span>
             <span class="prog-track"><i class="prog-fill" style="width:${r.pct}%"></i></span>
           </button>`).join('') : '<div class="stats-empty">还没有题库</div>'}`;
-    }
-
-    /* 能力估分：命中缓存就立刻出卡；没缓存先画「计算中」，让页面先出来再算 */
-    const cachedEst = (s.total && abilityCache && abilityCache.key === abilityKey(allQ, hist)) ? abilityCache.est : null;
-    const abilityEl = document.getElementById('ability-card');
-    if (abilityEl && cachedEst) abilityEl.innerHTML = abilityCardHtml(cachedEst, s.total);
-    if (!cachedEst && s.total > 0) {
-      setTimeout(async () => {
-        const el = document.getElementById('ability-card');
-        if (!el || !el.isConnected) return;
-        try {
-          const est = (await abilityCompute(allQ, hist)).est;
-          const live = document.getElementById('ability-card');
-          if (live) live.innerHTML = abilityCardHtml(est, s.total);
-        } catch (e) {
-          console.error('[ability] 统计页估分失败', e);
-        }
-      }, 0);
     }
   }
 
