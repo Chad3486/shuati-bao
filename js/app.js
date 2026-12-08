@@ -553,6 +553,12 @@ const App = (() => {
     all[bankId] = { ...(all[bankId] || {}), ...patch, updatedAt: Date.now() };
     try { await DB.metaSet(SEQ_KEY, all); } catch (e) { /* 静默 */ }
   }
+  /* 从头刷：整条删掉这份顺序记忆，列表回到「未开始」，不残留旧的对错/已答 */
+  async function seqClear(bankId) {
+    const all = await seqAll();
+    delete all[bankId];
+    try { await DB.metaSet(SEQ_KEY, all); } catch (e) { /* 静默 */ }
+  }
 
   /* ---- 断点续做：进度自动保存 ---- */
   let _saveTimer = null;
@@ -562,6 +568,9 @@ const App = (() => {
     /* 顺序刷题只写自己的记忆（seqProgress），不碰 lastSession，
        所以不会把普通练习的「继续上次」顶掉，也不会弹「放弃上次进度」 */
     if (s._seqBankId) {
+      /* 还没答过题就不写进度：从头刷后空进答题页再退出，列表仍回到「未开始」，
+         不留一条空条目；答过至少一题才落位置和已答记录 */
+      if (s.answered.size === 0) return;
       await seqSet(s._seqBankId, {
         index: Math.min(s.index, s.total - 1),
         total: s.total,
@@ -2254,14 +2263,20 @@ const App = (() => {
         if (q) session.answered.set(qid, { userAnswer: v.userAnswer, correct: !!v.correct, q, answer: q.answer, explanation: q.explanation });
       }
     }
-    await seqSet(bankId, {
-      index: session.index,
-      total: qs.length,
-      done: reset ? 0 : ((prog && prog.done) || session.answered.size),
-      finished: 0,
-      bankName: bank.name || '',
-      answered: reset ? [] : [...session.answered.entries()].map(([qid, v]) => [qid, { userAnswer: v.userAnswer, correct: v.correct }])
-    });
+    if (reset) {
+      /* 从头刷：整条清掉顺序记忆，不保留旧位置/已答/对错 */
+      await seqClear(bankId);
+    } else if (prog) {
+      /* 续刷已有进度：刷新一次；全新开始先不落库，答过第一题再由自动保存写入 */
+      await seqSet(bankId, {
+        index: session.index,
+        total: qs.length,
+        done: (prog && prog.done) || session.answered.size,
+        finished: 0,
+        bankName: bank.name || '',
+        answered: [...session.answered.entries()].map(([qid, v]) => [qid, { userAnswer: v.userAnswer, correct: v.correct }])
+      });
+    }
     navigate('#/quiz');
   }
 
