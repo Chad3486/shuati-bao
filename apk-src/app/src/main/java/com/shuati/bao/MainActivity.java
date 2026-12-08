@@ -303,19 +303,35 @@ public class MainActivity extends Activity {
         }
     }
 
-    /* 返回键 / 侧滑返回手势：
-       页面里还有历史就回上一页；到了首页再返回不直接销毁 Activity，
-       改成「再按一次退出」——避免手在屏幕左边一滑（系统返回手势就是左缘右滑）
-       把整个界面关掉、重进时看起来像「页面被刷新/进度没了」。 */
+    /* 返回键 / 侧滑返回手势：先问前端能不能在 SPA 内部回上一页；
+       栈空（已在首页）再按一次才退出——避免手在屏幕左边一滑把整个界面关掉、
+       重进时看起来像「页面被刷新/进度没了」。 */
     private long lastBackAt = 0;
+    private boolean jsBackPending = false;
 
-    @Override
-    public void onBackPressed() {
-        if (wv != null && wv.canGoBack()) { wv.goBack(); return; }
+    private void exitIfDouble() {
         long now = System.currentTimeMillis();
         if (now - lastBackAt < 2000) { super.onBackPressed(); return; }
         lastBackAt = now;
         Toast.makeText(this, "再按一次返回退出", Toast.LENGTH_SHORT).show();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (wv == null) { exitIfDouble(); return; }
+        // JS 回退询问尚未返回时，忽略连按，避免第二条穿透到双击退出
+        if (jsBackPending) return;
+        jsBackPending = true;
+        wv.evaluateJavascript(
+            "(function(){try{return (typeof App!=='undefined'&&App.back)?App.back():false}catch(e){return false}})()",
+            new ValueCallback<String>() {
+                @Override
+                public void onReceiveValue(String value) {
+                    jsBackPending = false;
+                    if ("true".equalsIgnoreCase(value == null ? "" : value.trim())) return;
+                    exitIfDouble();
+                }
+            });
     }
 
     @Override

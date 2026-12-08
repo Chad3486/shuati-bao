@@ -6779,15 +6779,30 @@ const App = (() => {
     return { path: path || 'home', params };
   }
 
-  function navigate(hash) {
+  /* SPA 内部路由栈：因为切页用 replaceState 不压 WebView 历史，系统返回没法靠
+     浏览器 history 回退；这里自己记一份「上一页」，返回键/侧滑先问 JS 能不能内部回退，
+     栈空了再交还给原生走双击退出。 */
+  const routeStack = [];
+  function navigate(hash, opts = {}) {
     const h = hash.startsWith('#') ? hash : '#' + hash;
     if (location.hash === h) return;
+    if (opts.push !== false) routeStack.push(location.hash || '#/home');
     /* 用 replaceState 而不是 location.hash=：SPA 内部切换不往 WebView 历史栈压记录，
        这样系统侧滑返回 / 返回键不会把路由一条条弹回去（表现为右滑一下页面闪一下、
-       回到上一页）。历史栈只剩首条，返回手势走原生「双击退出」，不再误翻页。 */
+       回到上一页）。 */
     try { history.replaceState(null, '', h); }
     catch (e) { location.hash = h; return; }
     render();
+  }
+
+  /* 返回上一页；栈空（已在首页）返回 false，交给原生双击退出 */
+  function appBack() {
+    if (routeStack.length) {
+      const prev = routeStack.pop();
+      navigate(prev, { push: false });
+      return true;
+    }
+    return false;
   }
 
   /* ---- 后台保活桥（第二期）：AI 长任务进行时拉起 Android 前台服务——
@@ -12817,8 +12832,11 @@ const App = (() => {
     document.body.appendChild(mask);
   }
 
-  return { init, navigate, startBank, delBank, renameBank, bankMenu, wrongRedo, starRedo, wrongRedoBank, starRedoBank, replay, finishQuiz, clearProgress, resumeLast, clearRecords, examWrongRedo, startSearchPractice, historyClear, openAudit, dailyBank, openQuestionDetail, startSeq, toast };
+  return { init, navigate, back: appBack, startBank, delBank, renameBank, bankMenu, wrongRedo, starRedo, wrongRedoBank, starRedoBank, replay, finishQuiz, clearProgress, resumeLast, clearRecords, examWrongRedo, startSearchPractice, historyClear, openAudit, dailyBank, openQuestionDetail, startSeq, toast };
 })();
+
+/* 挂到 window：原生 evaluateJavascript 与隔离世界都能稳定取到；内联 onclick 本就可读 */
+window.App = App;
 
 document.addEventListener('DOMContentLoaded', App.init);
 
