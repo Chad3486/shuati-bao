@@ -44,9 +44,13 @@ const App = (() => {
      浏览器 history 回退；这里自己记一份「上一页」，返回键/侧滑先问 JS 能不能内部回退，
      栈空了再交还给原生走双击退出。 */
   const routeStack = [];
+  /* 各路由各自记住滚动位置：离开前存当前 scrollY，返回该页时还原，
+     避免长列表点进最下面的题库、退回来后整页跳回顶端。 */
+  const scrollMem = {};
   function navigate(hash, opts = {}) {
     const h = hash.startsWith('#') ? hash : '#' + hash;
     if (location.hash === h) return;
+    scrollMem[location.hash || '#/home'] = window.scrollY || 0;
     if (opts.push !== false) routeStack.push(location.hash || '#/home');
     /* 用 replaceState 而不是 location.hash=：SPA 内部切换不往 WebView 历史栈压记录，
        这样系统侧滑返回 / 返回键不会把路由一条条弹回去（表现为右滑一下页面闪一下、
@@ -220,7 +224,15 @@ const App = (() => {
       : 'home';
     renderTabbar(active);
     page(params);
-    window.scrollTo(0, 0);
+    /* 回到之前访问过的路由时还原滚动位置；首次进入该路由才归零 */
+    const target = location.hash || '#/home';
+    const saved = scrollMem[target];
+    if (saved) {
+      requestAnimationFrame(() => window.scrollTo(0, saved));
+      setTimeout(() => window.scrollTo(0, saved), 120);
+    } else {
+      window.scrollTo(0, 0);
+    }
   }
 
   /* ================= 通用 UI ================= */
