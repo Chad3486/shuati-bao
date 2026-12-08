@@ -4399,26 +4399,7 @@ const App = (() => {
   }
 
   /* 统计页：先把「数字类」的卡一次性画出来（记录 + 题库元数据就够），
-     章节表格随后一个库一个库地读、一个库一个库地算，不再让一万题挡在首帧前面。 */
-  function statsNextCard(rec, wrongCount) {
-    return `<section class="card study-next" id="study-next">
-        ${rec ? `
-          <div class="section-kicker">${rec.sampleLow ? '先补测再判断' : rec.estimated < 60 ? '推荐优先巩固' : '推荐继续练习'}</div>
-          <div class="next-title">${escapeHtml(rec.title)}</div>
-          <div class="next-meta">${escapeHtml(rec.bank)} · 答对 ${rec.correct}/${rec.total} 题 · 估算掌握 ${rec.estimated}%</div>
-          <div class="next-reason">${rec.sampleLow ? `目前只有 ${rec.total} 题记录，先补测，不直接判定薄弱。` : '按正确率、样本量、答错次数和最近练习综合推荐。'}</div>
-          <div class="next-actions">
-            <button class="btn primary" id="practice-weakest" data-bank="${rec.bankId}" data-sec="${escapeHtml(rec.secIdx)}">${rec.sampleLow ? '补测这一章' : rec.estimated < 60 ? '练推荐章节' : '继续巩固'}</button>
-            <button class="btn ghost" onclick="App.wrongRedo()" ${wrongCount ? '' : 'disabled'}>${wrongCount ? `错题重做（${wrongCount}）` : '暂无错题'}</button>
-          </div>`
-        : `
-          <div class="section-kicker">推荐下一步</div>
-          <div class="next-title">先完成一次练习</div>
-          <div class="next-meta">有了作答记录后，这里会自动推荐需要巩固或补测的章节。</div>
-          <div class="next-actions"><button class="btn primary" onclick="App.navigate('#/quiz-setup')">去练习</button></div>`}
-      </section>`;
-  }
-
+     各库进度随后一个库一个库地读，不再让一万题挡在首帧前面。 */
   async function pageStats() {
     topbar('学习统计');
     /* 记录、练习历史、题库、收藏并行读取；统计页不再串行等待。 */
@@ -4477,12 +4458,6 @@ const App = (() => {
         </button>
       </section>
 
-      <section class="card study-next" id="study-next">
-        <div class="section-kicker">推荐下一步</div>
-        <div class="next-title">正在统计章节…</div>
-        <div class="next-meta">题目多的账号要扫一遍题库，通常一秒内完成。</div>
-      </section>
-
       <section class="card bank-prog-card" id="bank-prog-card">
         <div class="stats-section-head"><b>各库进度</b><span>已练 / 总题数</span></div>
         <div class="stats-empty" id="prog-loading">正在统计…</div>
@@ -4502,12 +4477,7 @@ const App = (() => {
         </div>
         <div class="week-note">${weekSummary.total
           ? `本周答对 ${weekSummary.correct} 题${accDiff === null ? '' : `；正确率较上周 ${accDiff >= 0 ? '↑' : '↓'} ${Math.abs(accDiff)}%`}。`
-          : '近 7 天还没有练习，今天从推荐章节开始。'}</div>
-      </section>
-
-      <section class="card chapter-stats-card" id="chapter-card">
-        <div class="stats-section-head"><b>章节掌握</b><span>统计中</span></div>
-        <div class="stats-empty" id="chapter-loading">正在读题库…</div>
+          : '近 7 天还没有练习，去练一组就能看到趋势。'}</div>
       </section>
 
       <section class="card recent-card">
@@ -4550,24 +4520,23 @@ const App = (() => {
     const allHistory = document.getElementById('all-history');
     if (allHistory) allHistory.onclick = () => navigate('#/history');
 
-    /* ---- 章节正确率：题目 → 章节 → 最近一次作答（薄弱章节置顶） ----
-       只投影 id / bankId / secIdx / type / answer，一个库读完让一帧，
+    /* ---- 各库进度用到的题目投影：只取 id / bankId / secIdx，一个库读完让一帧，
        首屏不再被「把全部题目读进内存」卡住。 */
     const allQ = [];
     let read = 0, since = performance.now();
     for (const b of banks) {
-      if (!document.getElementById('chapter-card')) return;
+      if (!document.getElementById('bank-prog-card')) return;
       try {
         const part = await DB.pickByBank(b.id, ['id', 'bankId', 'secIdx']);
         for (const q of part) allQ.push(q);
       } catch (e) { console.error('[stats] 读题库失败', e); }
       read++;
-      const tip = document.getElementById('chapter-loading');
-      if (tip) tip.textContent = `正在读题库… ${read}/${banks.length}`;
+      const tip = document.getElementById('prog-loading');
+      if (tip) tip.textContent = `正在统计… ${read}/${banks.length}`;
       /* 只有真的花了时间才让帧：设备快就一口气算完，慢设备也不会超过一帧不动 */
       if (performance.now() - since > 12) { await nextPaint(); since = performance.now(); }
     }
-    if (!document.getElementById('chapter-card')) return;
+    if (!document.getElementById('bank-prog-card')) return;
 
     /* ---- 各库刷题进度：已练 = 有最近一次作答记录的题，未练 = 总数减掉 ---- */
     const progCard = document.getElementById('bank-prog-card');
@@ -4589,36 +4558,6 @@ const App = (() => {
           </button>`).join('') : '<div class="stats-empty">还没有题库</div>'}`;
     }
 
-    const latest = summary.latest;
-    const rows = StatsModel.chapterRows(latest, banks, allQ, { globalAcc: acc });
-    const recommendation = rows[0] || null;
-    const weakCount = rows.filter(r => !r.sampleLow && r.acc < 60).length;
-    let onlyWeak = false;
-    const LIMIT = 6;
-
-    /* 推荐卡（原来在首帧里，现在等章节算完再替换占位） */
-    const nextEl = document.getElementById('study-next');
-    if (nextEl) {
-      nextEl.outerHTML = statsNextCard(recommendation, wrongCount);
-      const weakBtn = document.getElementById('practice-weakest');
-      if (weakBtn && recommendation) weakBtn.onclick = () => practiceSection(weakBtn.dataset.bank, weakBtn.dataset.sec);
-    }
-
-    /* 章节卡骨架 */
-    const card = document.getElementById('chapter-card');
-    if (card) {
-      card.innerHTML = `
-        <div class="stats-section-head"><b>章节掌握</b><span>${weakCount} 个薄弱章节</span></div>
-        ${rows.length ? `
-        <div class="chips stats-filter" id="sec-filter">
-          <button class="chip on" data-v="all">全部（${rows.length}）</button>
-          <button class="chip" data-v="weak">薄弱 &lt;60%（${weakCount}）</button>
-        </div>
-        <div id="sec-acc-list"></div>
-        <button class="btn ghost" id="sec-more" style="display:none;margin-top:8px"></button>`
-        : '<div class="stats-empty">还没有章节数据，练几道题后就能看到掌握情况。</div>'}`;
-    }
-
     /* 能力估分：命中缓存就立刻出卡；没缓存先画「计算中」，让页面先出来再算 */
     const cachedEst = (s.total && abilityCache && abilityCache.key === abilityKey(allQ, hist)) ? abilityCache.est : null;
     const abilityEl = document.getElementById('ability-card');
@@ -4636,54 +4575,6 @@ const App = (() => {
         }
       }, 0);
     }
-
-    if (!rows.length) return;
-    let expanded = false;
-    const listEl = document.getElementById('sec-acc-list');
-    const moreBtn = document.getElementById('sec-more');
-
-    function renderRows() {
-      let arr = onlyWeak ? rows.filter(r => !r.sampleLow && r.acc < 60) : rows;
-      const show = expanded ? arr : arr.slice(0, LIMIT);
-      listEl.innerHTML = arr.length ? show.map(r => {
-        const level = StatsModel.mastery(r.acc, r.total);
-        return `
-        <button type="button" class="sec-acc-row" data-bank="${r.bankId}" data-sec="${escapeHtml(r.secIdx)}">
-          <span class="sec-acc-top">
-            <span class="sec-acc-name" title="${escapeHtml((r.bank ? r.bank + ' · ' : '') + r.title)}">${escapeHtml((r.bank ? r.bank + ' · ' : '') + r.title)}</span>
-            <span class="sec-acc-num ${level.tone}">${r.acc}%<small>${level.label}</small></span>
-          </span>
-          <span class="acc-track"><i class="acc-fill ${level.tone}" style="width:${r.acc}%"></i></span>
-          <span class="sec-acc-meta"><span>答对 ${r.correct}/${r.total} 题</span><span>练这一章 ›</span></span>
-        </button>`;
-      }).join('') : '<div class="stats-empty">这一档暂时没有章节</div>';
-      listEl.querySelectorAll('.sec-acc-row').forEach(el => {
-        el.onclick = () => practiceSection(el.dataset.bank, el.dataset.sec);
-      });
-      if (arr.length > LIMIT) {
-        moreBtn.style.display = '';
-        moreBtn.textContent = expanded ? '收起' : `展开全部 ${arr.length} 个章节`;
-      } else moreBtn.style.display = 'none';
-    }
-    document.getElementById('sec-filter').onclick = (e) => {
-      const b = e.target.closest('button[data-v]'); if (!b) return;
-      document.getElementById('sec-filter').querySelectorAll('button').forEach(x => x.classList.remove('on'));
-      b.classList.add('on');
-      onlyWeak = b.dataset.v === 'weak';
-      expanded = false;
-      renderRows();
-    };
-    moreBtn.onclick = () => { expanded = !expanded; renderRows(); };
-    renderRows();
-  }
-
-  /** 统计页点章节 → 直接开练这一章（学习模式，只练有答案的题） */
-  async function practiceSection(bankId, secIdx) {
-    const key = bankId + ':' + (secIdx || '');
-    if (!await guardUnfinishedSession()) return;
-    session = await QuizBuilder.fromBanks([bankId], { filterType: 'answered', secKeys: new Set([key]), shuffle: await prefShuffle() });
-    if (!session.total) return toast('该章节没有带答案的题可练');
-    navigate('#/quiz');
   }
 
   /* ================= 页面：设置 ================= */
