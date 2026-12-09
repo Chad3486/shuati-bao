@@ -3192,7 +3192,7 @@ const App = (() => {
       if (prog) prog.textContent = `${p.done} 已答`;
     }
 
-    function showResult(res) {
+    function showResult(res, autoAdvance) {
       // 缺标准答案：不判分（先去 ✎ 补答案）
       if (res.noAnswer) return toast('本题暂无标准答案 —— 点右上角 ✎ 填入答案后即可作答判分');
       judgeArea.style.display = '';
@@ -3221,9 +3221,11 @@ const App = (() => {
         const fs = document.getElementById('fill-submit'); if (fs) fs.style.display = 'none';
       }
       updateBar();
-      /* 顺序刷题：答对就自动跳下一题（节奏和主流刷题 App 一样）；
-         答错停在原地，让人把正确答案和解析看清楚再走 */
-      if (session._seqBankId && res.correct && session.index < session.total - 1) {
+      /* 顺序刷题：刚答对就自动跳下一题（节奏和主流刷题 App 一样）；
+         答错停在原地，让人把正确答案和解析看清楚再走。
+         只有「刚刚提交这一题」才自动跳——翻回已答对的题复看时不跳，
+         否则一往回翻就被弹回下一题，永远看不到旧的题。 */
+      if (autoAdvance && session._seqBankId && res.correct && session.index < session.total - 1) {
         const at = session.index;
         setTimeout(() => {
           if (!session || session.index !== at) return;
@@ -3256,7 +3258,7 @@ const App = (() => {
         if (!vals.replace(/\|\|\|/g, '')) return toast('请先填写答案');
         if (inExam) { saveExam(vals); return toast('已保存，交卷后统一判分'); }
         const res = session.submit(vals);
-        if (res) { showResult({ ...res, userAnswer: vals }); saveProgress(); }
+        if (res) { showResult({ ...res, userAnswer: vals }, true); saveProgress(); }
       };
       document.getElementById('fill-submit').onclick = submit;
     } else if (!recite) {
@@ -3276,7 +3278,7 @@ const App = (() => {
             el.classList.add('picked');
             if (inExam) { saveExam(k); return; }
             const res = session.submit(k);
-            if (res) { showResult({ ...res, userAnswer: k }); saveProgress(); }
+            if (res) { showResult({ ...res, userAnswer: k }, true); saveProgress(); }
           }
         };
       });
@@ -3286,7 +3288,7 @@ const App = (() => {
         const ans = [...picked].sort().join('');
         if (inExam) { saveExam(ans); return toast('已保存，交卷后统一判分'); }
         const res = session.submit(ans);
-        if (res) { showResult({ ...res, userAnswer: ans }); saveProgress(); }
+        if (res) { showResult({ ...res, userAnswer: ans }, true); saveProgress(); }
       };
     }
 
