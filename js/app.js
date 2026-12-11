@@ -923,18 +923,18 @@ const App = (() => {
         const pending = rows.filter(r => !r.done);
         const d = { total: rows.length, pending: pending.length, done: rows.length - pending.length, size: (pending[0] || rows[0]).size || 8 };
 
-        /* 连续天数只看「第一个待练题库」：只取该库题目 id（key cursor，不解码题干），
-           一万题的库里这一步也只是几百 KB 字符串。 */
+        /* 连续天数取所有题库里最长的那条（记录里已带 bank 字段，不用再查题目 id） */
         let streakDays = 0;
-        const focus = pending[0] || rows[0];
-        if (focus) {
-          try {
-            const hist = await historyList();
-            const ids = new Set(await DB.idsByBank(focus.bank.id));
-            const qid2bank = { get: (qid) => (ids.has(qid) ? focus.bank.id : undefined) };
-            streakDays = bankStreak(hist, qid2bank, focus.bank.id, today).days || 0;
-          } catch (e) { console.error('[daily] streak', e); }
-        }
+        try {
+          const hist = await historyList();
+          for (const b of banks) {
+            if (b.frozen) continue;
+            const s1 = saved[b.id];
+            const doneToday = !!(s1 && s1.date === today && s1.done);
+            const n = bankStreak(hist, null, b.id, today, doneToday).days || 0;
+            if (n > streakDays) streakDays = n;
+          }
+        } catch (e) { console.error('[daily] streak', e); }
         if (!alive()) return;
         const slot = view0.querySelector('#daily-slot');
         if (!slot) return;
@@ -5359,21 +5359,22 @@ const App = (() => {
   }
 
   /** 单题库连续天数：练习记录里挑「每日一练」且含该库题目，按本地日期去重后往回数 */
-  function bankStreak(history, qid2bank, bankId, todayKeyStr) {
+  function bankStreak(history, qid2bank, bankId, todayKeyStr, todayDoneHint) {
     const days = new Set();
     for (const h of (history || [])) {
       if (!h || h.label !== '每日一练' || !h.at) continue;
       const hit = (h.rows || []).some(r => r && (r.bank === bankId || (r.bank == null && qid2bank && qid2bank.get(r.qid) === bankId)));
       if (hit) days.add(Daily.dateKey(h.at));
     }
+    /* 今天的记录可能还没落进 history（练完未提交/记录被清），但 dailyBanks 已标 done，按今天算 */
+    const todayDone = days.has(todayKeyStr) || !!todayDoneHint;
     const today = new Date(todayKeyStr + 'T00:00:00');
-    const start = days.has(todayKeyStr) ? 0 : 1;   // 今天还没做：从昨天起算，不归零
-    let count = 0;
-    for (let i = start; i < 400; i++) {
+    let count = todayDone ? 1 : 0;   // 今天还没做：从昨天起算，不归零
+    for (let i = 1; i < 400; i++) {
       const k = Daily.dateKey(today.getTime() - i * 86400000);
       if (days.has(k)) count++; else break;
     }
-    return { days: count, todayDone: days.has(todayKeyStr) };
+    return { days: count, todayDone };
   }
 
   /** 这个库今天的那一组：首次访问生成并落库，同一天不变，跨天重建 */
@@ -5652,7 +5653,8 @@ const App = (() => {
         total: fresh ? (s0.total || s0.qids.length) : cfg.size,
         breakdown: fresh ? s0.breakdown : null,
         correct: fresh ? s0.correct : 0,
-        streak: fresh && Number.isFinite(s0.streak) ? s0.streak : null
+        /* 不再读缓存里的 streak：旧版本会把 0 写进 dailyBanks 永久冻结，跨天后也不会重算 */
+        streak: null
       });
     }
     rows.sort((a, b) => (a.done ? 1 : 0) - (b.done ? 1 : 0) || (b.bank.count || 0) - (a.bank.count || 0));
@@ -5737,18 +5739,22 @@ const App = (() => {
 
     /* 还没算的行，一个一个补（每行都就地改文字，不重建卡片、不换顺序） */
     let since = performance.now();
-    let streakDirty = false;
+    /* 连续天数每次都现算：练完当天就要从 0 变成 1，缓存一次就再也刷不出来 */
+    const streakOf = async (r, doneToday, idsHint) => {
+      try {
+        const ids = idsHint ? new Set(idsHint) : new Set(await DB.idsByBank(r.bank.id));
+        r.streak = bankStreak(hist || [], { get: (qid) => (ids.has(qid) ? r.bank.id : undefined) }, r.bank.id, today, doneToday).days || 0;
+      } catch (e) {
+        console.error('[daily] streak', e);
+        r.streak = doneToday ? 1 : 0;
+      }
+    };
     for (const r of rows) {
       if (!alive()) return;
       if (r.fresh) {
-        if (r.streak == null) {
-          try {
-            const ids = new Set(await DB.idsByBank(r.bank.id));
-            r.streak = bankStreak(hist || [], { get: (qid) => (ids.has(qid) ? r.bank.id : undefined) }, r.bank.id, today).days || 0;
-            if (map[r.bank.id]) { map[r.bank.id].streak = r.streak; streakDirty = true; }
-            applyRow(r);
-          } catch (e) { console.error('[daily] streak', e); }
-        }
+        await streakOf(r, !!r.done);
+        if (!alive()) return;
+        applyRow(r);
         continue;
       }
       try {
@@ -5762,9 +5768,7 @@ const App = (() => {
         r.total = meta.total || (meta.qids || []).length;
         r.breakdown = meta.breakdown;
         r.correct = meta.correct || 0;
-        const ids = new Set(light.map(q => q.id));
-        r.streak = bankStreak(hist || [], { get: (qid) => (ids.has(qid) ? r.bank.id : undefined) }, r.bank.id, today).days || 0;
-        if (map[r.bank.id]) { map[r.bank.id].streak = r.streak; streakDirty = true; }
+        await streakOf(r, !!r.done, light.map(q => q.id));
         if (r.done) doneCount++;
         applyRow(r);
         syncOverview();
@@ -5773,7 +5777,6 @@ const App = (() => {
       }
       if (performance.now() - since > 12) { await nextPaint(); since = performance.now(); }
     }
-    if (streakDirty) { try { await DB.metaSet('dailyBanks', map); } catch (e) { /* 静默 */ } }
   }
 
   async function startDaily(bankId, again) {
