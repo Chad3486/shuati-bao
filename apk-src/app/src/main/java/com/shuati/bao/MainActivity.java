@@ -1,344 +1,465 @@
 package com.shuati.bao;
 
-import android.Manifest;
 import android.app.Activity;
-import android.app.DownloadManager;
-import android.content.ClipData;
+import android.app.AlertDialog;
 import android.content.Intent;
-import android.content.pm.PackageManager;
-import android.net.Uri;
-import android.os.Build;
+import android.graphics.Typeface;
 import android.os.Bundle;
+import android.view.Gravity;
 import android.view.View;
-import android.os.Environment;
-import android.provider.MediaStore;
-import android.util.Base64;
-import android.webkit.DownloadListener;
-import android.webkit.URLUtil;
-import android.webkit.ValueCallback;
-import android.webkit.WebChromeClient;
-import android.webkit.WebResourceRequest;
-import android.webkit.WebSettings;
-import android.webkit.WebView;
-import android.webkit.WebViewClient;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
 import android.widget.Toast;
-import java.io.File;
-import java.io.FileOutputStream;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
 
+import java.util.List;
+import java.util.Map;
+
+/** 原生主界面：题库 / 顺序 / 复习 / 统计 / 我的。全部系统控件，不再有网页的滚动与手势毛病。 */
 public class MainActivity extends Activity {
+    private FrameLayout content;
+    private LinearLayout nav;
+    private final String[] TABS = {"题库", "顺序", "复习", "统计", "我的"};
+    private final TextView[] tabViews = new TextView[TABS.length];
+    private int tab = 0;
+    private long lastBack = 0;
+    private Db db;
 
-    private WebView wv;
-    private ValueCallback<Uri[]> mFilePathCallback;
-    private static final int FILE_CHOOSE = 1;
-    private static final int REQUEST_STORAGE = 1001;
-    private static final int REQUEST_NOTI = 1002; // Android 13+ 通知运行时权限（保活通知）
-
-    @Override
-    protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
-        setContentView(R.layout.activity_main);
-
-        // 文件选择走 SAF 系统选择器（ACTION_GET_CONTENT），返回 content:// URI 自带临时读权限，
-        // 不需要任何存储运行时权限，无需请求（READ_MEDIA_DOCUMENTS 并非真实权限）
-
-        wv = findViewById(R.id.wv);
-        WebSettings s = wv.getSettings();
-        s.setJavaScriptEnabled(true);
-        s.setDomStorageEnabled(true);          // IndexedDB 题库存储
-        s.setDatabaseEnabled(true);
-        s.setLoadWithOverviewMode(true);
-        s.setUseWideViewPort(true);
-        s.setAllowFileAccess(true);
-        s.setAllowContentAccess(true);
-        s.setAllowFileAccessFromFileURLs(true);
-        s.setAllowUniversalAccessFromFileURLs(true);
-        s.setMediaPlaybackRequiresUserGesture(false);
-        s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        s.setCacheMode(WebSettings.LOAD_DEFAULT);
-
-        /* 关闭 WebView 边缘拖动回弹/蓝色光晕，避免横滑时边缘刷一下 */
-        wv.setOverScrollMode(View.OVER_SCROLL_NEVER);
-
-        // JS ↔ Java 桥接：前端保存文件到系统 Download 目录（Blob/Object URL 在 WebView 不触发下载）
-        wv.addJavascriptInterface(new WebAppInterface(), "AndroidBridge");
-
-        wv.setWebChromeClient(new WebChromeClient() {
-            @Override
-            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
-                if (mFilePathCallback != null) {
-                    mFilePathCallback.onReceiveValue(null);
-                }
-                mFilePathCallback = callback;
-                Intent i = new Intent(Intent.ACTION_GET_CONTENT);
-                i.addCategory(Intent.CATEGORY_OPENABLE);
-                i.setType("*/*");
-                i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true); // 多文件导入
-                i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
-                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                        "application/msword",
-                        "text/plain",
-                        "application/json",
-                        "image/jpeg",
-                        "image/png",
-                        "image/webp"
-                });
-                try {
-                    startActivityForResult(Intent.createChooser(i, "选择文件"), FILE_CHOOSE);
-                } catch (Exception e) {
-                    mFilePathCallback = null;
-                    return false;
-                }
-                return true;
-            }
-        });
-        wv.setWebViewClient(new WebViewClient() {
-            @Override
-            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                String u = request.getUrl().toString();
-                if (u.startsWith("http://") || u.startsWith("https://")) {
-                    // 外链跳系统浏览器（APP 内只跑本地页面）
-                    startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(u)));
-                    return true;
-                }
-                return false;
-            }
-        });
-
-        // DownloadListener：兜底处理 http(s)/file:// 下载链接（非 Blob 场景）
-        wv.setDownloadListener(new DownloadListener() {
-            @Override
-            public void onDownloadStart(String url, String userAgent, String contentDisposition, String mimetype, long contentLength) {
-                try {
-                    String fileName = URLUtil.guessFileName(url, contentDisposition, mimetype);
-                    DownloadManager.Request req = new DownloadManager.Request(Uri.parse(url));
-                    req.setTitle(fileName);
-                    req.setDescription("刷题宝导出");
-                    req.setMimeType(mimetype);
-                    req.allowScanningByMediaScanner();
-                    req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-                    req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName);
-                    DownloadManager dm = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
-                    if (dm != null) dm.enqueue(req);
-                    Toast.makeText(MainActivity.this, "开始下载：" + fileName, Toast.LENGTH_SHORT).show();
-                } catch (Exception e) {
-                    Toast.makeText(MainActivity.this, "下载失败：" + e.getMessage(), Toast.LENGTH_LONG).show();
-                }
-            }
-        });
-
-        // assets 内联单文件版拷到 filesDir，获得 file:// 完整 API 权限（v1.5 起 tesseract 已移除，不再拷贝）
-        String htmlPath = copyAsset("app.html", "index.html");
-        wv.loadUrl("file://" + htmlPath);
-    }
-
-    /** JS 桥接对象：前端通过 window.AndroidBridge 调用 */
-    public class WebAppInterface {
-
-        /**
-         * 保存文件到系统 Download 目录（用户可通过文件管理器直接看到）
-         * @param fileName 文件名，如 "刷题宝备份_2025-01-01.json"
-         * @param base64   文件内容的 base64 编码
-         * @return 成功返回 "OK:<文件路径>"，失败返回错误信息
-         */
-        @android.webkit.JavascriptInterface
-        public String saveFile(final String fileName, final String base64) {
-            try {
-                byte[] data = Base64.decode(base64, Base64.DEFAULT);
-                String path;
-
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    // Android 10+：用 MediaStore 写入公共 Download 目录，不需要存储权限
-                    ContentValuesCompat values = new ContentValuesCompat();
-                    values.put(MediaStore.Downloads.DISPLAY_NAME, fileName);
-                    values.put(MediaStore.Downloads.MIME_TYPE, guessMimeType(fileName));
-                    values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
-                    Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values.get());
-                    if (uri == null) return "ERROR: 无法创建下载记录";
-                    try (OutputStream os = getContentResolver().openOutputStream(uri)) {
-                        if (os == null) return "ERROR: 无法打开输出流";
-                        os.write(data);
-                    }
-                    path = "Download/" + fileName;
-                    // 通知媒体扫描，立即可见
-                    sendBroadcast(new Intent(Intent.ACTION_MEDIA_SCANNER_SCAN_FILE, uri));
-                } else {
-                    // Android 9 及以下：需要 WRITE_EXTERNAL_STORAGE 权限
-                    if (Build.VERSION.SDK_INT >= 23 &&
-                            checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                                    != PackageManager.PERMISSION_GRANTED) {
-                        // API 23+ 才有运行时权限；更低版本安装时即授权，无需申请
-                        requestPermissions(new String[]{ Manifest.permission.WRITE_EXTERNAL_STORAGE }, REQUEST_STORAGE);
-                        return "NEED_PERMISSION: 请授予存储权限后重试";
-                    }
-                    File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
-                    if (!dir.exists()) dir.mkdirs();
-                    File file = new File(dir, fileName);
-                    try (FileOutputStream fos = new FileOutputStream(file)) {
-                        fos.write(data);
-                    }
-                    path = file.getAbsolutePath();
-                    sendBroadcast(new Intent(Intent.ACTION_MEDIA_SCANNER_SCAN_FILE, Uri.fromFile(file)));
-                }
-
-                final String toastMsg = "已导出到 Download：" + fileName;
-                runOnUiThread(() -> Toast.makeText(MainActivity.this, toastMsg, Toast.LENGTH_LONG).show());
-                return "OK:" + path;
-            } catch (Exception e) {
-                final String err = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
-                runOnUiThread(() -> Toast.makeText(MainActivity.this, "导出失败：" + err, Toast.LENGTH_LONG).show());
-                return "ERROR:" + err;
-            }
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        db = Db.get(this);
+        if (db.getMeta("nativeMigrated") == null) {
+            startActivity(new Intent(this, MigrateActivity.class));
+            finish();
+            return;
         }
-
-        /** 判断是否已通过 JS 桥接，用于前端决定走 <a download> 还是原生保存 */
-        @android.webkit.JavascriptInterface
-        public boolean isAvailable() { return true; }
-
-        /**
-         * AI 长任务开始：拉起前台服务（通知栏进度 + 锁屏 CPU 唤醒）。
-         * Android 13+ 需要通知运行时权限——此处静默请求一次；被拒不影响保活，只是通知不可见。
-         */
-        @android.webkit.JavascriptInterface
-        public String keepAliveStart(final String text) {
-            runOnUiThread(new Runnable() {
-                @Override public void run() {
-                    if (Build.VERSION.SDK_INT >= 33 &&
-                            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
-                                    != PackageManager.PERMISSION_GRANTED) {
-                        requestPermissions(new String[]{ Manifest.permission.POST_NOTIFICATIONS }, REQUEST_NOTI);
-                    }
-                    KeepAliveService.start(MainActivity.this, text);
-                }
-            });
-            return "OK";
-        }
-
-        /** 长任务进度更新：刷新通知栏文案（锁屏也不停） */
-        @android.webkit.JavascriptInterface
-        public void keepAliveUpdate(final String text) {
-            runOnUiThread(new Runnable() {
-                @Override public void run() { KeepAliveService.update(MainActivity.this, text); }
-            });
-        }
-
-        /** 长任务结束：停服务、撤通知、释放唤醒锁（JS 侧 finally 保证必调） */
-        @android.webkit.JavascriptInterface
-        public void keepAliveStop() {
-            runOnUiThread(new Runnable() {
-                @Override public void run() { KeepAliveService.stop(MainActivity.this); }
-            });
-        }
-    }
-
-    /** 简易 ContentValues 兼容包装（避免 API 级别分支直接引用） */
-    private static class ContentValuesCompat {
-        private final android.content.ContentValues v = new android.content.ContentValues();
-        void put(String key, String value) { v.put(key, value); }
-        android.content.ContentValues get() { return v; }
-    }
-
-    private static String guessMimeType(String fileName) {
-        String lower = fileName.toLowerCase();
-        if (lower.endsWith(".json")) return "application/json";
-        if (lower.endsWith(".txt")) return "text/plain";
-        if (lower.endsWith(".doc")) return "application/msword";
-        if (lower.endsWith(".docx")) return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-        return "application/octet-stream";
-    }
-
-    private void copyAssetDir(String assetPath, String outPath) {
-        // 递归拷贝 assets 目录（OCR 离线资源），每次启动覆盖，保证升级后不读旧文件
         try {
-            String[] list = getAssets().list(assetPath);
-            if (list == null || list.length == 0) return;
-            File outDir = new File(getFilesDir(), outPath);
-            if (!outDir.exists()) outDir.mkdirs();
-            for (String name : list) {
-                String[] children = getAssets().list(assetPath + "/" + name);
-                if (children != null && children.length > 0) {
-                    copyAssetDir(assetPath + "/" + name, outPath + "/" + name);
-                } else {
-                    copyAsset(assetPath + "/" + name, outPath + "/" + name);
-                }
-            }
-        } catch (IOException ignored) {
+            setContentView(build());
+            show(0);
+        } catch (Throwable e) {
+            android.util.Log.e("native", "init failed", e);
+            startActivity(new Intent(this, LegacyActivity.class));
+            finish();
         }
     }
 
-    private String copyAsset(String assetName, String outName) {
-        // 每次启动都覆盖拷贝：否则 App 升级换新 HTML 后仍读旧文件（版本内容永不更新）
-        File out = new File(getFilesDir(), outName);
-        try (InputStream is = getAssets().open(assetName);
-             OutputStream os = new FileOutputStream(out)) {
-            byte[] buf = new byte[65536];
-            int n;
-            while ((n = is.read(buf)) > 0) os.write(buf, 0, n);
-        } catch (IOException e) {
-            return "android_asset/" + assetName; // 兜底直接从 assets 读
+    private View build() {
+        LinearLayout root = H.col(this);
+        root.setBackgroundColor(H.BG);
+
+        content = new FrameLayout(this);
+        root.addView(content, H.lp(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+
+        nav = H.row(this);
+        nav.setBackgroundColor(0xFFFFFFFF);
+        nav.setPadding(0, H.dp(this, 6), 0, H.dp(this, 8));
+        nav.setElevation(H.dp(this, 8));
+        for (int i = 0; i < TABS.length; i++) {
+            final int idx = i;
+            TextView t = H.text(this, TABS[i], 12, H.SUB);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(0, H.dp(this, 8), 0, H.dp(this, 6));
+            t.setOnClickListener(v -> show(idx));
+            nav.addView(t, H.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            tabViews[i] = t;
         }
-        return out.getAbsolutePath();
+        root.addView(nav, H.lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return root;
     }
 
-    @Override
-    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == FILE_CHOOSE) {
-            Uri[] results = null;
-            if (resultCode == RESULT_OK && data != null) {
-                ClipData clip = data.getClipData(); // 多选
-                if (clip != null) {
-                    results = new Uri[clip.getItemCount()];
-                    for (int i = 0; i < clip.getItemCount(); i++) results[i] = clip.getItemAt(i).getUri();
-                } else if (data.getData() != null) {
-                    results = new Uri[]{ data.getData() };
-                }
-            }
-            if (mFilePathCallback != null) {
-                mFilePathCallback.onReceiveValue(results);
-                mFilePathCallback = null;
-            }
+    private void paintTabs() {
+        for (int i = 0; i < tabViews.length; i++) {
+            tabViews[i].setTextColor(i == tab ? H.BLUE : H.SUB);
+            tabViews[i].setTypeface(i == tab ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
         }
     }
 
-    /* 返回键 / 侧滑返回手势：先问前端能不能在 SPA 内部回上一页；
-       栈空（已在首页）再按一次才退出——避免手在屏幕左边一滑把整个界面关掉、
-       重进时看起来像「页面被刷新/进度没了」。 */
-    private long lastBackAt = 0;
-    private boolean jsBackPending = false;
+    void show(int i) {
+        tab = i;
+        paintTabs();
+        View page;
+        switch (i) {
+            case 0: page = pageBanks(); break;
+            case 1: page = pageSeq(); break;
+            case 2: page = pageReview(); break;
+            case 3: page = pageStats(); break;
+            default: page = pageMe(); break;
+        }
+        content.removeAllViews();
+        content.addView(page);
+    }
 
-    private void exitIfDouble() {
+    void reload() { show(tab); }
+
+    /* ================= 题库 ================= */
+
+    private View pageBanks() {
+        LinearLayout box = H.col(this);
+        box.addView(H.titleBar(this, "题库", null));
+
+        ScrollView sv = new ScrollView(this);
+        LinearLayout list = H.col(this);
+        list.setPadding(H.dp(this, 12), H.dp(this, 12), H.dp(this, 12), H.dp(this, 24));
+        List<Db.Bank> banks = db.banks();
+        if (banks.isEmpty()) {
+            list.addView(empty("还没有题库\n点这里去网页版导入，或在「我的」里重新迁移",
+                    v -> startActivity(new Intent(this, LegacyActivity.class))));
+        }
+        for (Db.Bank b : banks) list.addView(bankCard(b));
+        sv.addView(list);
+        box.addView(sv, H.lp(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        return box;
+    }
+
+    private View bankCard(final Db.Bank b) {
+        LinearLayout card = H.col(this);
+        card.setBackground(H.round(0xFFFFFFFF, 16, this));
+        card.setPadding(H.dp(this, 16), H.dp(this, 14), H.dp(this, 16), H.dp(this, 14));
+        LinearLayout.LayoutParams clp = H.lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        clp.bottomMargin = H.dp(this, 10);
+        card.setLayoutParams(clp);
+        card.setElevation(H.dp(this, 1));
+
+        LinearLayout head = H.row(this);
+        TextView name = H.text(this, b.name, 17, H.INK);
+        name.setTypeface(name.getTypeface(), Typeface.BOLD);
+        head.addView(name, H.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        if (b.frozen) {
+            TextView tag = H.text(this, "冻结", 11, H.SUB);
+            tag.setBackground(H.round(0xFFF1F3F7, 6, this));
+            tag.setPadding(H.dp(this, 7), H.dp(this, 2), H.dp(this, 7), H.dp(this, 2));
+            head.addView(tag);
+        }
+        card.addView(head);
+
+        int acc = b.answered == 0 ? 0 : Math.round(b.correct * 100f / b.answered);
+        TextView meta = H.text(this, b.count + " 题 · 已练 " + b.answered + " · 正确率 " + acc + "%", 13, H.SUB);
+        meta.setPadding(0, H.dp(this, 6), 0, H.dp(this, 10));
+        card.addView(meta);
+
+        card.addView(progressBar(b.count == 0 ? 0 : Math.min(1f, b.answered / (float) b.count)), H.lp(ViewGroup.LayoutParams.MATCH_PARENT, H.dp(this, 6)));
+
+        card.setOnClickListener(v -> startQuiz(QuizActivity.MODE_BANK, b.id, false, -1));
+        card.setOnLongClickListener(v -> {
+            new AlertDialog.Builder(this).setTitle(b.name)
+                    .setItems(new String[]{"从头开始刷", b.frozen ? "取消冻结" : "冻结题库"}, (d, w) -> {
+                        if (w == 0) startQuiz(QuizActivity.MODE_BANK, b.id, true, -1);
+                        else {
+                            try {
+                                b.json.put("frozen", !b.frozen);
+                                db.putBank(b.json);
+                                reload();
+                            } catch (Exception ignored) { }
+                        }
+                    }).show();
+            return true;
+        });
+        return card;
+    }
+
+    private View progressBar(float ratio) {
+        LinearLayout track = new LinearLayout(this);
+        track.setBackground(H.round(0xFFEDF0F5, 4, this));
+        View fill = new View(this);
+        fill.setBackground(H.round(H.BLUE, 4, this));
+        track.addView(fill, H.lp(0, ViewGroup.LayoutParams.MATCH_PARENT, Math.max(0f, ratio)));
+        return track;
+    }
+
+    /* ================= 顺序 ================= */
+
+    private View pageSeq() {
+        LinearLayout box = H.col(this);
+        box.addView(H.titleBar(this, "顺序刷题", null));
+        ScrollView sv = new ScrollView(this);
+        LinearLayout list = H.col(this);
+        list.setPadding(H.dp(this, 12), H.dp(this, 12), H.dp(this, 12), H.dp(this, 24));
+        TextView hint = H.text(this, "按题号从第 1 题往下连刷，每库独立记进度；答完立刻判对错，回看不跳题。", 12, H.SUB);
+        hint.setPadding(H.dp(this, 4), 0, H.dp(this, 4), H.dp(this, 12));
+        list.addView(hint);
+
+        for (Db.Bank b : db.banks()) {
+            if (b.frozen) continue;
+            list.addView(seqCard(b));
+        }
+        sv.addView(list);
+        box.addView(sv, H.lp(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        return box;
+    }
+
+    private View seqCard(final Db.Bank b) {
+        int[] p = seqProgress(b.id);
+        LinearLayout card = H.col(this);
+        card.setBackground(H.round(0xFFFFFFFF, 16, this));
+        card.setPadding(H.dp(this, 16), H.dp(this, 14), H.dp(this, 16), H.dp(this, 14));
+        LinearLayout.LayoutParams clp = H.lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        clp.bottomMargin = H.dp(this, 10);
+        card.setLayoutParams(clp);
+
+        LinearLayout head = H.row(this);
+        TextView name = H.text(this, b.name, 16, H.INK);
+        name.setTypeface(name.getTypeface(), Typeface.BOLD);
+        head.addView(name, H.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        head.addView(H.text(this, p[0] > 0 ? "继续 ›" : "开始 ›", 13, H.BLUE));
+        card.addView(head);
+
+        String sub = p[0] > 0
+                ? (p[0] >= b.count ? "已刷到最后一题 · 答对 " + p[1] + " · 答错 " + p[2]
+                    : "已刷到第 " + (p[0] + 1) + " / " + b.count + " 题 · 答对 " + p[1] + " · 答错 " + p[2])
+                : "未开始 · 共 " + b.count + " 题";
+        TextView meta = H.text(this, sub, 13, H.SUB);
+        meta.setPadding(0, H.dp(this, 6), 0, H.dp(this, 10));
+        card.addView(meta);
+
+        card.addView(progressBar(b.count == 0 ? 0 : Math.min(1f, p[0] / (float) b.count)), H.lp(ViewGroup.LayoutParams.MATCH_PARENT, H.dp(this, 5)));
+
+        card.setOnClickListener(v -> startQuiz(QuizActivity.MODE_SEQ, b.id, false, -1));
+        card.setOnLongClickListener(v -> {
+            new AlertDialog.Builder(this).setTitle(b.name + " · 顺序刷题")
+                    .setItems(new String[]{"继续", "从头刷（清空进度）"}, (d, w) -> {
+                        if (w == 0) startQuiz(QuizActivity.MODE_SEQ, b.id, false, -1);
+                        else new AlertDialog.Builder(this).setMessage("清空这个库的顺序进度，从第 1 题重新开始？")
+                                .setNegativeButton("取消", null)
+                                .setPositiveButton("从头刷", (d2, w2) -> {
+                                    db.getWritableDatabase().delete("meta", "k=?", new String[]{seqKey(b.id)});
+                                    startQuiz(QuizActivity.MODE_SEQ, b.id, true, -1);
+                                }).show();
+                    }).show();
+            return true;
+        });
+        return card;
+    }
+
+    private String seqKey(String bankId) { return "nativeSeq:" + bankId; }
+
+    /** [已答到的题号, 答对, 答错] */
+    private int[] seqProgress(String bankId) {
+        String v = db.getMeta(seqKey(bankId));
+        int[] p = new int[3];
+        if (v == null || v.isEmpty()) return p;
+        try {
+            org.json.JSONObject o = new org.json.JSONObject(v);
+            p[0] = o.optInt("index", 0);
+            p[1] = o.optInt("correct", 0);
+            p[2] = o.optInt("wrong", 0);
+        } catch (Exception ignored) { }
+        return p;
+    }
+
+    /* ================= 复习 ================= */
+
+    private View pageReview() {
+        LinearLayout box = H.col(this);
+        box.addView(H.titleBar(this, "复习", null));
+        ScrollView sv = new ScrollView(this);
+        LinearLayout list = H.col(this);
+        list.setPadding(H.dp(this, 12), H.dp(this, 12), H.dp(this, 12), H.dp(this, 24));
+
+        int wrong = db.wrongQuestions().size();
+        int star = db.starIds().size();
+        list.addView(entryCard("错题本", wrong + " 题 · 最近一次答错的题", () -> startQuiz(QuizActivity.MODE_WRONG, null, false, -1)));
+        list.addView(entryCard("收藏夹", star + " 题 · 手动收藏的题", () -> startQuiz(QuizActivity.MODE_STAR, null, false, -1)));
+
+        sv.addView(list);
+        box.addView(sv, H.lp(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        return box;
+    }
+
+    private View entryCard(String title, String sub, Runnable click) {
+        LinearLayout card = H.col(this);
+        card.setBackground(H.round(0xFFFFFFFF, 16, this));
+        card.setPadding(H.dp(this, 16), H.dp(this, 16), H.dp(this, 16), H.dp(this, 16));
+        LinearLayout.LayoutParams clp = H.lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        clp.bottomMargin = H.dp(this, 10);
+        card.setLayoutParams(clp);
+        TextView t = H.text(this, title, 16, H.INK);
+        t.setTypeface(t.getTypeface(), Typeface.BOLD);
+        card.addView(t);
+        TextView s = H.text(this, sub, 13, H.SUB);
+        s.setPadding(0, H.dp(this, 6), 0, 0);
+        card.addView(s);
+        card.setOnClickListener(v -> click.run());
+        return card;
+    }
+
+    /* ================= 统计 ================= */
+
+    private View pageStats() {
+        LinearLayout box = H.col(this);
+        box.addView(H.titleBar(this, "统计", null));
+        ScrollView sv = new ScrollView(this);
+        LinearLayout list = H.col(this);
+        list.setPadding(H.dp(this, 12), H.dp(this, 12), H.dp(this, 12), H.dp(this, 24));
+
+        Db.Summary s = db.summary();
+        int totalQ = totalQuestions();
+        int cover = totalQ == 0 ? 0 : Math.round(s.answered * 100f / totalQ);
+
+        LinearLayout top = H.col(this);
+        top.setBackground(H.round(0xFFFFFFFF, 16, this));
+        top.setPadding(H.dp(this, 16), H.dp(this, 16), H.dp(this, 16), H.dp(this, 16));
+        TextView t1 = H.text(this, "已练 " + s.answered + " / " + totalQ + " 题（覆盖 " + cover + "%）", 16, H.INK);
+        t1.setTypeface(t1.getTypeface(), Typeface.BOLD);
+        top.addView(t1);
+        TextView acc = H.text(this, "正确率 " + (s.answered == 0 ? 0 : Math.round(s.correct * 100f / s.answered)) + "% · 记录 " + db.recordCount() + " 次 · 今日 " + s.today + " 题", 13, H.SUB);
+        acc.setPadding(0, H.dp(this, 8), 0, 0);
+        top.addView(acc);
+        LinearLayout.LayoutParams tlp = H.lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tlp.bottomMargin = H.dp(this, 10);
+        top.setLayoutParams(tlp);
+        list.addView(top);
+
+        list.addView(weekCard(s));
+        list.addView(bankProgressCard());
+
+        sv.addView(list);
+        box.addView(sv, H.lp(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        return box;
+    }
+
+    private View weekCard(Db.Summary s) {
+        LinearLayout card = H.col(this);
+        card.setBackground(H.round(0xFFFFFFFF, 16, this));
+        card.setPadding(H.dp(this, 16), H.dp(this, 16), H.dp(this, 16), H.dp(this, 14));
+        LinearLayout.LayoutParams clp = H.lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        clp.bottomMargin = H.dp(this, 10);
+        card.setLayoutParams(clp);
+
+        TextView t = H.text(this, "近 7 天", 15, H.INK);
+        t.setTypeface(t.getTypeface(), Typeface.BOLD);
+        card.addView(t);
+
+        int max = 1;
+        for (int v : s.last7) max = Math.max(max, v);
+        LinearLayout bars = H.row(this);
+        bars.setGravity(Gravity.BOTTOM);
+        bars.setPadding(0, H.dp(this, 14), 0, 0);
+        for (int i = 0; i < 7; i++) {
+            LinearLayout col = H.col(this);
+            col.setGravity(Gravity.CENTER_HORIZONTAL);
+            View b = new View(this);
+            b.setBackground(H.round(i == 6 ? H.BLUE : 0xFFBFD0FF, 4, this));
+            int hgt = H.dp(this, 8) + (int) (H.dp(this, 66) * (s.last7[i] / (float) max));
+            col.addView(b, H.lp(H.dp(this, 14), hgt));
+            TextView n = H.text(this, String.valueOf(s.last7[i]), 11, H.SUB);
+            n.setPadding(0, H.dp(this, 4), 0, 0);
+            col.addView(n);
+            bars.addView(col, H.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        }
+        card.addView(bars);
+
+        TextView foot = H.text(this, "本周 " + s.week + " 题 · 正确率 " + (s.week == 0 ? 0 : Math.round(s.weekCorrect * 100f / s.week)) + "%", 12, H.SUB);
+        foot.setPadding(0, H.dp(this, 10), 0, 0);
+        card.addView(foot);
+        return card;
+    }
+
+    private View bankProgressCard() {
+        LinearLayout card = H.col(this);
+        card.setBackground(H.round(0xFFFFFFFF, 16, this));
+        card.setPadding(H.dp(this, 16), H.dp(this, 16), H.dp(this, 16), H.dp(this, 10));
+        TextView t = H.text(this, "各库进度", 15, H.INK);
+        t.setTypeface(t.getTypeface(), Typeface.BOLD);
+        card.addView(t);
+        Map<String, int[]> stat = db.bankStats();
+        for (Db.Bank b : db.banks()) {
+            int[] p = stat.get(b.id);
+            int done = p == null ? 0 : p[0];
+            LinearLayout line = H.col(this);
+            line.setPadding(0, H.dp(this, 10), 0, 0);
+            LinearLayout head = H.row(this);
+            head.addView(H.text(this, b.name, 13, H.INK), H.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            head.addView(H.text(this, done + "/" + b.count, 12, H.SUB));
+            line.addView(head);
+            line.addView(progressBar(b.count == 0 ? 0 : Math.min(1f, done / (float) b.count)), H.lp(ViewGroup.LayoutParams.MATCH_PARENT, H.dp(this, 4)));
+            card.addView(line);
+        }
+        return card;
+    }
+
+    /* ================= 我的 ================= */
+
+    private View pageMe() {
+        LinearLayout box = H.col(this);
+        box.addView(H.titleBar(this, "我的", null));
+        ScrollView sv = new ScrollView(this);
+        LinearLayout list = H.col(this);
+        list.setPadding(H.dp(this, 12), H.dp(this, 12), H.dp(this, 12), H.dp(this, 24));
+
+        LinearLayout info = H.col(this);
+        info.setBackground(H.round(0xFFFFFFFF, 16, this));
+        info.setPadding(H.dp(this, 16), H.dp(this, 16), H.dp(this, 16), H.dp(this, 16));
+        TextView title = H.text(this, "刷题宝 · 原生版 " + BuildConfig.VERSION_NAME, 16, H.INK);
+        title.setTypeface(title.getTypeface(), Typeface.BOLD);
+        info.addView(title);
+        TextView sub = H.text(this, "题库 " + db.banks().size() + " 个 · 题目 " + totalQuestions() + " 题 · 记录 " + db.recordCount() + " 条", 13, H.SUB);
+        sub.setPadding(0, H.dp(this, 6), 0, 0);
+        info.addView(sub);
+        LinearLayout.LayoutParams ilp = H.lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ilp.bottomMargin = H.dp(this, 10);
+        info.setLayoutParams(ilp);
+        list.addView(info);
+
+        list.addView(entryCard("重新导入网页版数据", "把旧版网页里的题库/记录再搬一次（会覆盖原生数据）",
+                () -> {
+                    Intent mi = new Intent(this, MigrateActivity.class);
+                    mi.putExtra(MigrateActivity.EXTRA_THEN_HOME, false);
+                    startActivity(mi);
+                }));
+        list.addView(entryCard("回到网页版（备用）", "旧界面还在；两边数据不互通，仅供救急",
+                () -> startActivity(new Intent(this, LegacyActivity.class))));
+        list.addView(entryCard("清空练习记录", "题库和错题不会删，只清空作答历史", () -> new AlertDialog.Builder(this)
+                .setMessage("确定清空全部练习记录？错题本会一起变空。")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("清空", (d, w) -> {
+                    db.getWritableDatabase().delete("records", null, null);
+                    db.getWritableDatabase().execSQL("DELETE FROM sqlite_sequence WHERE name='records'");
+                    Toast.makeText(this, "已清空", Toast.LENGTH_SHORT).show();
+                    reload();
+                }).show()));
+
+        sv.addView(list);
+        box.addView(sv, H.lp(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        return box;
+    }
+
+    private int totalQuestions() {
+        int n = 0;
+        for (Db.Bank b : db.banks()) n += b.count;
+        return n;
+    }
+
+    /* ================= 通用 ================= */
+
+    private View empty(String msg, View.OnClickListener click) {
+        TextView t = H.text(this, msg, 14, H.SUB);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(H.dp(this, 20), H.dp(this, 40), H.dp(this, 20), H.dp(this, 40));
+        if (click != null) t.setOnClickListener(click);
+        return t;
+    }
+
+    private void startQuiz(String mode, String bankId, boolean reset, int startIndex) {
+        Intent i = new Intent(this, QuizActivity.class);
+        i.putExtra(QuizActivity.EXTRA_MODE, mode);
+        if (bankId != null) i.putExtra(QuizActivity.EXTRA_BANK, bankId);
+        i.putExtra(QuizActivity.EXTRA_RESET, reset);
+        i.putExtra(QuizActivity.EXTRA_START, startIndex);
+        startActivity(i);
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (content != null) reload();
+    }
+
+    @Override public void onBackPressed() {
+        if (tab != 0) { show(0); return; }
         long now = System.currentTimeMillis();
-        if (now - lastBackAt < 2000) { super.onBackPressed(); return; }
-        lastBackAt = now;
+        if (now - lastBack < 2000) { super.onBackPressed(); return; }
+        lastBack = now;
         Toast.makeText(this, "再按一次返回退出", Toast.LENGTH_SHORT).show();
-    }
-
-    @Override
-    public void onBackPressed() {
-        if (wv == null) { exitIfDouble(); return; }
-        // JS 回退询问尚未返回时，忽略连按，避免第二条穿透到双击退出
-        if (jsBackPending) return;
-        jsBackPending = true;
-        wv.evaluateJavascript(
-            "(function(){try{return (typeof App!=='undefined'&&App.back)?App.back():false}catch(e){return false}})()",
-            new ValueCallback<String>() {
-                @Override
-                public void onReceiveValue(String value) {
-                    jsBackPending = false;
-                    if ("true".equalsIgnoreCase(value == null ? "" : value.trim())) return;
-                    exitIfDouble();
-                }
-            });
-    }
-
-    @Override
-    protected void onDestroy() {
-        // 兜底：Activity 真正销毁（进程退出）时撤保活通知——
-        // 正常的"锁屏/切后台"走 onStop 不销毁，不影响任务继续
-        KeepAliveService.stop(this);
-        super.onDestroy();
     }
 }

@@ -31,6 +31,23 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".QuizActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden|uiMode"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".MigrateActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden|uiMode" />
+
+        <activity
+            android:name=".LegacyActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden|uiMode"
+            android:label="刷题宝网页版" />
+
         <!-- AI 长任务保活：specialUse 类型（不上架商店，无需过审；subtype 说明用途） -->
         <service
             android:name=".KeepAliveService"
