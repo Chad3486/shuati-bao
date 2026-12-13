@@ -1,6 +1,6 @@
 /* ========== 主应用：hash 路由 + 页面渲染 ========== */
 const App = (() => {
-  const VERSION = '2.0.1'; // 与 apk-src/app/build.gradle 的 versionName 保持一致（build-single.mjs 会按 tag 覆盖）
+  const VERSION = '2.0.2'; // 与 apk-src/app/build.gradle 的 versionName 保持一致（build-single.mjs 会按 tag 覆盖）
   let session = null; // 当前答题会话
 
   const $view = () => document.getElementById('view');
@@ -583,8 +583,13 @@ const App = (() => {
       });
       return;
     }
+    /* 已提交 / 已交卷：不能再把这份会话写回 lastSession，
+       否则首页会一直挂着「上次做到 9/10 · 继续」的残影（提交后 400ms 的防抖刚好补刀） */
+    if (s._submitted || s._examSubmitted || s.graded) return;
     try {
-      await DB.metaSet('lastSession', s.serialize());
+      /* 整组答完（不管有没有点提交）就别再留「继续上次」——已经没什么可继续的了 */
+      const doneAll = s.answered.size >= s.list.length;
+      await DB.metaSet('lastSession', doneAll ? null : s.serialize());
       /* v1.8.33：每日一练整组都答完了、但用户没点「完成」就退出去 —— 也算做完，
          当场落记录 + 标今天已完成（否则回到每日一练页还是「开始」，用户会觉得没算数）。 */
       if (s._daily && !s._recorded && !s.exam && s.answered.size >= s.list.length) {
@@ -617,6 +622,11 @@ const App = (() => {
     if (!data || !Array.isArray(data.ids) || !data.ids.length) return false;
     const s = await QuizSession.restore(data);
     if (!s || !s.total) { try { await DB.metaSet('lastSession', null); } catch (e) { /* 脏进度清掉 */ } return false; }
+    /* 整组已经答完的会话不该再被「继续」出来 */
+    if (!s.exam && s.answered.size >= s.list.length) {
+      try { await DB.metaSet('lastSession', null); } catch (e) { /* 忽略 */ }
+      return false;
+    }
     session = s;
     return true;
   }
@@ -679,6 +689,7 @@ const App = (() => {
     /* 确认框开着的时候倒计时可能刚好到点自动交卷，再点「交卷」不能判第二次 */
     if (!session || session._examSubmitted) return;
     session._examSubmitted = true;
+    clearTimeout(_saveTimer); _saveTimer = null;
     clearExamTimer();
     const r = session.grade();
     DB.metaSet('lastSession', null);
@@ -702,6 +713,7 @@ const App = (() => {
     if (!session || session._submitted) return;
     clearExamTimer();
     session._submitted = true; // 防止提交后返回答题页继续作答
+    clearTimeout(_saveTimer); _saveTimer = null;
     DB.metaSet('lastSession', null);
     toast(`已提交 · 已答 ${session.progress.done} 题`);
     navigate('#/quiz-result');
@@ -712,7 +724,13 @@ const App = (() => {
     topbar('我的题库');
     const banks = await DB.bankList();
     const total = banks.reduce((s, b) => s + (b.count || 0), 0);
-    const last = await DB.metaGet('lastSession');
+    let last = await DB.metaGet('lastSession');
+    /* 老版本留下的「整组已答完」进度：首页不该再提示继续，顺手清掉 */
+    if (last && (!Array.isArray(last.ids) || !last.ids.length
+        || last.graded || (Array.isArray(last.answered) && last.answered.length >= last.ids.length))) {
+      DB.metaSet('lastSession', null);
+      last = null;
+    }
     const recycle = await DB.recycleList();
 
     /* v1.13.1 性能：首页不再把「所有题库的所有题目」读进内存。
