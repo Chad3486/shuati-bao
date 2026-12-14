@@ -165,6 +165,29 @@ const DB = (() => {
   async function recordsAll() {
     return promisify(tx('records').getAll());
   }
+  /* 每个题库「有作答的日期」集合：bankId -> Set('YYYY-MM-DD', 本地日期)。
+     连续天数不能只靠练习记录的「每日一练」标签（那条记录可能没落库/被清），
+     这里用真实作答时间兜底，练过就算一天。游标遍历，不把记录整批读进内存。 */
+  async function recordDaysByBank() {
+    const out = {};
+    await new Promise((resolve, reject) => {
+      const req = tx('records').openCursor();
+      req.onsuccess = () => {
+        const cur = req.result;
+        if (!cur) { resolve(); return; }
+        const v = cur.value;
+        if (v && v.bankId && v.time) {
+          const d = new Date(v.time);
+          const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+          (out[v.bankId] || (out[v.bankId] = new Set())).add(k);
+        }
+        cur.continue();
+      };
+      req.onerror = () => reject(req.error);
+    });
+    return out;
+  }
+
   /* 某个题库的「每题最近一次作答」：走 bankId 索引只读这个库的记录，
      不像 latestByQuestion 那样把全部记录读进内存（练了几万题时差别很大）。 */
   async function latestByBank(bankId) {
@@ -285,7 +308,7 @@ const DB = (() => {
     return { total: recs.length, correct, wrong: recs.length - correct, byDay };
   }
 
-  const idbApi = { open, metaGet, metaSet, bankAdd, bankList, bankGet, bankDelete, bankRename, bankUpdateCount, questionAddMany, questionsByBank, noAnswerCount, idsByBank, pickByBank, questionPut, questionGet, questionDelete, recordAdd, recordsAll, latestByBank, latestByQuestion, wrongQuestions, stats, clearRecords, uid, starIds, starToggle, starQuestions, recycleList, recycleAdd, recycleRemove, recycleRestore, recycleClear };
+  const idbApi = { open, metaGet, metaSet, bankAdd, bankList, bankGet, bankDelete, bankRename, bankUpdateCount, questionAddMany, questionsByBank, noAnswerCount, idsByBank, pickByBank, questionPut, questionGet, questionDelete, recordAdd, recordsAll, recordDaysByBank, latestByBank, latestByQuestion, wrongQuestions, stats, clearRecords, uid, starIds, starToggle, starQuestions, recycleList, recycleAdd, recycleRemove, recycleRestore, recycleClear };
 
   /* ========== 降级存储：IndexedDB 被禁用（预览沙箱 / 内嵌页 / 部分 WebView）时自动接管
      优先用 localStorage 持久化；连 localStorage 也不可用（不透明源）时退化为纯内存，保证页面能打开可用 ========== */
@@ -379,6 +402,21 @@ const DB = (() => {
         return { total: data.records.length, correct, wrong: data.records.length - correct, byDay };
       },
       async clearRecords() { data.records = []; saveSoon(); },
+      async recordsAll() {
+        const out = [];
+        for (let i = 0; i < (data.records || []).length; i++) out.push(data.records[i]);
+        return out;
+      },
+      async recordDaysByBank() {
+        const out = {};
+        for (const r of (data.records || [])) {
+          if (!r || !r.bankId || !r.time) continue;
+          const d = new Date(r.time);
+          const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+          (out[r.bankId] || (out[r.bankId] = new Set())).add(k);
+        }
+        return out;
+      },
       async starIds() { return (data.meta.starIds || []).slice(); },
       async starToggle(id) { const ids = data.meta.starIds || (data.meta.starIds = []); const i = ids.indexOf(id); if (i >= 0) ids.splice(i, 1); else ids.push(id); saveSoon(); return i < 0; },
       async starQuestions() { const ids = data.meta.starIds || []; return data.questions.filter(q => ids.includes(q.id)); },

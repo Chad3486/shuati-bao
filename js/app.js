@@ -944,12 +944,12 @@ const App = (() => {
         /* 连续天数取所有题库里最长的那条（记录里已带 bank 字段，不用再查题目 id） */
         let streakDays = 0;
         try {
-          const hist = await historyList();
+          const [hist, recDays] = await Promise.all([historyList(), DB.recordDaysByBank()]);
           for (const b of banks) {
             if (b.frozen) continue;
             const s1 = saved[b.id];
             const doneToday = !!(s1 && s1.date === today && s1.done);
-            const n = bankStreak(hist, null, b.id, today, doneToday).days || 0;
+            const n = bankStreak(hist, null, b.id, today, doneToday, recDays[b.id]).days || 0;
             if (n > streakDays) streakDays = n;
           }
         } catch (e) { console.error('[daily] streak', e); }
@@ -5377,13 +5377,15 @@ const App = (() => {
   }
 
   /** 单题库连续天数：练习记录里挑「每日一练」且含该库题目，按本地日期去重后往回数 */
-  function bankStreak(history, qid2bank, bankId, todayKeyStr, todayDoneHint) {
+  function bankStreak(history, qid2bank, bankId, todayKeyStr, todayDoneHint, extraDays) {
     const days = new Set();
     for (const h of (history || [])) {
       if (!h || h.label !== '每日一练' || !h.at) continue;
       const hit = (h.rows || []).some(r => r && (r.bank === bankId || (r.bank == null && qid2bank && qid2bank.get(r.qid) === bankId)));
       if (hit) days.add(Daily.dateKey(h.at));
     }
+    /* 真实作答日期兜底：练习记录那条可能没落库、或被清空，但题目答过就是练过 */
+    if (extraDays && extraDays.forEach) extraDays.forEach(k => days.add(k));
     /* 今天的记录可能还没落进 history（练完未提交/记录被清），但 dailyBanks 已标 done，按今天算 */
     const todayDone = days.has(todayKeyStr) || !!todayDoneHint;
     const today = new Date(todayKeyStr + 'T00:00:00');
@@ -5647,7 +5649,7 @@ const App = (() => {
       return;
     }
     const banks = allBanks.filter(b => !b.frozen);
-    const [map, hist, dcfg0] = await Promise.all([dailyBanksMap(), historyList(), dailyCfg()]);
+    const [map, hist, dcfg0, recDays] = await Promise.all([dailyBanksMap(), historyList(), dailyCfg(), DB.recordDaysByBank()]);
     const today = todayKey();
     const alive = () => view.isConnected && !!view.querySelector('.daily-overview');
     const cfgOf = (id) => {
@@ -5761,7 +5763,7 @@ const App = (() => {
     const streakOf = async (r, doneToday, idsHint) => {
       try {
         const ids = idsHint ? new Set(idsHint) : new Set(await DB.idsByBank(r.bank.id));
-        r.streak = bankStreak(hist || [], { get: (qid) => (ids.has(qid) ? r.bank.id : undefined) }, r.bank.id, today, doneToday).days || 0;
+        r.streak = bankStreak(hist || [], { get: (qid) => (ids.has(qid) ? r.bank.id : undefined) }, r.bank.id, today, doneToday, recDays[r.bank.id]).days || 0;
       } catch (e) {
         console.error('[daily] streak', e);
         r.streak = doneToday ? 1 : 0;
